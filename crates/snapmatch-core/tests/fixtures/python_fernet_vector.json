@@ -1,0 +1,25 @@
+{
+  "key": "VZF9skcmEgm_wInGf13-bAj6nmLOpCmVR_copCpPbl0=",
+  "plain": {
+    "telegram_token": "123456:TEST-token_ÄÖ",
+    "openai_api_key": "",
+    "models": [
+      {
+        "id": "m1",
+        "api_key": "sk-test-ключ"
+      }
+    ],
+    "other": "plain"
+  },
+  "encrypted": {
+    "telegram_token": "ENC:Z0FBQUFBQnFfeUxIbGhmRG8wVUs0cWdHelVjQ25iT2Y2eGFack1wSzJDeXZRU3cxWVFpeW9sejRDcWRVb3VxUnVNSVl3amRYczBralNrblFmS1BzekMtbURMLUhaS3hIOVktWDhVRG96OUNNcWdJQ2w5aEVwYXM9",
+    "openai_api_key": "",
+    "models": [
+      {
+        "id": "m1",
+        "api_key": "ENC:Z0FBQUFBQnFfeUxIdkdWb3ZWQTM5S0VIZm94a2JyUEp2MHBEdkdpaGpBd25HbnR1ZmJOSlAzYXVGLTZHcDY4SUh1TFI1MXd3c1Jzb3VkTzFTU1Q4a0h6Mzh1R2ttdS1hSEZOal9Jd2xQbVJ0WTlER3EyM1AtU0E9"
+      }
+    ],
+    "other": "plain"
+  }
+}

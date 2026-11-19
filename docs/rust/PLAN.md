@@ -62,7 +62,7 @@ SnapMatch-rust/
 | Telegram Bot API (+ Business) | teloxide | 0.17 (teloxide-core 0.13) |
 | HTTP, SSE-стриминг | reqwest | 0.13 |
 | MCP | rmcp | 3.11 |
-| SQLite | rusqlite (`bundled`) | 0.43 |
+| SQLite | rusqlite (`bundled`) | 0.42 (0.43 не прошёл 7-дневный карантин) |
 | Fernet | fernet | 0.2 |
 | Токены | tiktoken-rs | 0.12 |
 | Сериализация | serde, serde_json | 1.0 |
@@ -87,22 +87,33 @@ SnapMatch-rust/
       `cargo::unused_dependencies = deny`
 - [x] Карантин для свежих версий: `registry.global-min-publish-age = "7 days"`
 - [x] Аудит Python-версии, план, заметки о совместимости
-- [ ] CI: `cargo fmt --check`, `cargo clippy`, `cargo test` на Linux и Windows
+- [x] CI: `cargo fmt --check`, `cargo clippy`, `cargo test` на Linux и Windows (`.github/workflows/rust.yml`, `CARGO_BUILD_WARNINGS=deny`)
 
-### 1. Основа (`snapmatch-core`) `[ ]`
-- [ ] Каталог данных: `SNAPMATCH_DATA_DIR` → `config.json` в текущей папке (портативный
-      режим) → `%LOCALAPPDATA%\SnapMatch` / `$XDG_DATA_HOME/snapmatch`
-- [ ] Fernet и формат `ENC:` (двойной base64), поиск `.encryption_key`
-- [ ] Типизированные настройки (serde) + сохранение неизвестных ключей (`#[serde(flatten)]`),
-      чтобы не терять поля, которые Rust-версия ещё не знает
-- [ ] Атомарная запись `config.json` (временный файл + rename), `config.json.bak`
-- [ ] SQLite: открыть существующую базу, WAL, `user_version`-миграции поверх
-      текущей схемы (16 таблиц)
-- [ ] Тесты на копиях настоящих файлов из `testdata/private/` (в git не попадают)
-- [ ] `snapmatch-headless check`: прочитать конфиг и базу и показать сводку
+### 1. Основа (`snapmatch-core`) `[x]`
+- [x] Каталог данных: `SNAPMATCH_DATA_DIR` → `config.json` в текущей папке (портативный
+      режим) → `%LOCALAPPDATA%\SnapMatch` / `$XDG_DATA_HOME/snapmatch` (`paths.rs`)
+- [x] Fernet и формат `ENC:` (двойной base64), поиск и создание `.encryption_key` (`crypto.rs`),
+      без OpenSSL (feature `rustcrypto`)
+- [x] Типизированные настройки + `extra` на каждом уровне: неизвестные ключи не теряются
+      (`settings/model.rs`)
+- [x] Нормализация как в `SettingsManager.__init__` + поле с неверным типом сбрасывается к
+      умолчанию поштучно и попадает в отчёт (`settings/normalize.rs`)
+- [x] Атомарная запись `config.json` с `config.json.bak`, чтение `.bak` при повреждении,
+      перенос старых списков промптов в `system_prompt_*.json` (`settings/store.rs`)
+- [x] Режим «только чтение» без побочных эффектов (`open_existing` + `read`)
+- [x] SQLite: WAL, миграция №1 = `create_tables()` из 1.0.5.0 слово в слово, `user_version = 1`,
+      `inspect` без изменений (`db.rs`)
+- [x] Сверка с эталонами, снятыми с Python-кода: Fernet-вектор и `PRAGMA table_info` пустой базы
+      совпадают полностью (`tests/python_compat.rs`)
+- [x] Тесты на копиях настоящих файлов из `testdata/private/` (`tests/real_data.rs`)
+- [x] `snapmatch-headless check` (только чтение) и `upgrade`
 
-**Готово, когда:** headless-бинарник открывает настоящие `config.json`/`database.db`
-от 1.0.5.0, расшифровывает токен, а Python-версия после этого по-прежнему с ними работает.
+**Проверено 19.11.2026:** на копии старых данных (`legacy`: 3 модели, `ENC:`-секреты, база из 4
+таблиц, 677 сообщений) Rust сделал `upgrade`, после чего Python 1.0.5.0 прочитал конфиг
+(`validate_settings` = ok, все секреты расшифрованы, `weight` остался `int`), списки промптов и
+базу (677 сообщений, 4 пользователя) без ошибок.
+
+Отложено: секреты в системном хранилище (`keyring`) — см. «Открытые вопросы».
 
 ### 2. Модели (`snapmatch-llm`) `[ ]`
 - [ ] Общий трейт провайдера; OpenAI-совместимый (OpenAI, OpenRouter, Groq, Ollama, свой
