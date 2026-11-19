@@ -14,6 +14,7 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 futures-util = { workspace = true }
 serde_json = { workspace = true }
+snapmatch-bot = { path = "../snapmatch-bot" }
 snapmatch-core = { workspace = true }
 snapmatch-llm = { workspace = true }
 tokio = { workspace = true }

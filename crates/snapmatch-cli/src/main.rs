@@ -5,6 +5,7 @@
 //! snapmatch-headless [--data-dir DIR] check     # отчёт, ничего не меняет
 //! snapmatch-headless [--data-dir DIR] upgrade   # нормализует config.json и мигрирует базу
 //! snapmatch-headless [--data-dir DIR] ask [--model ID] [--no-stream] "вопрос"
+//! snapmatch-headless [--data-dir DIR] run     # бот работает, пока не нажать Ctrl+C
 //! snapmatch-headless version
 //! ```
 
@@ -17,7 +18,7 @@ use snapmatch_core::db;
 use snapmatch_core::paths::{DataDir, DataDirSource};
 use snapmatch_core::settings::{Settings, SettingsStore};
 
-const USAGE: &str = "использование: snapmatch-headless [--data-dir DIR] <check|upgrade|ask [--model ID] [--no-stream] ТЕКСТ|version>";
+const USAGE: &str = "использование: snapmatch-headless [--data-dir DIR] <check|upgrade|run|ask [--model ID] [--no-stream] ТЕКСТ|version>";
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -63,6 +64,12 @@ fn run() -> anyhow::Result<ExitCode> {
         Some("version") => writeln!(out, "SnapMatch {}", snapmatch_core::APP_VERSION)?,
         Some("check") => return check(&mut out, dir),
         Some("upgrade") => upgrade(&mut out, dir)?,
+        Some("run") => {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            rt.block_on(run_bot(dir))?;
+        }
         Some("ask") => {
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -327,4 +334,16 @@ async fn ask_model(
         }
     }
     Ok(())
+}
+
+async fn run_bot(dir: DataDir) -> anyhow::Result<()> {
+    let bot = snapmatch_bot::runtime::Runtime::start(dir).await?;
+    let stop = bot.shutdown.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = writeln!(std::io::stderr(), "Останавливаю бота…");
+            stop.cancel();
+        }
+    });
+    bot.run().await
 }

@@ -57,6 +57,8 @@ pub trait Handler<T>: Send + Sync + 'static {
     fn notice(&self, job: &Job<T>, notice: QueueNotice);
     /// Есть ли хоть одна vision-модель (иначе запрос с картинкой идёт как текстовый).
     fn has_vision(&self) -> bool;
+    /// Актуальный пул моделей (после «перезагрузить модели» он новый).
+    fn pool(&self) -> ModelPool;
 }
 
 struct State<T> {
@@ -255,9 +257,9 @@ impl<T: Send + 'static> Scheduler<T> {
     }
 
     /// Бесконечный цикл; завершается вместе с задачей tokio.
-    pub async fn run(self: Arc<Self>, pool: ModelPool, handler: Arc<dyn Handler<T>>) {
+    pub async fn run(self: Arc<Self>, handler: Arc<dyn Handler<T>>) {
         loop {
-            let wake_in = self.dispatch(&pool, handler.as_ref());
+            let wake_in = self.dispatch(&handler.pool(), handler.as_ref());
             // Модели освобождаются вне планировщика (бронь падает при drop), поэтому при
             // ожидающих запросах заглядываем и по таймеру.
             let poll = if self.lock().pending.is_empty() {
@@ -293,6 +295,9 @@ mod tests {
         }
         fn has_vision(&self) -> bool {
             false
+        }
+        fn pool(&self) -> ModelPool {
+            unreachable!("в тестах dispatch получает пул напрямую")
         }
     }
 

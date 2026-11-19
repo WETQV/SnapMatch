@@ -152,7 +152,7 @@ SnapMatch-rust/
       (анимированные) эмодзи владельца с Premium, настройка эмодзи паком по ссылке,
       `disabled`-кнопки, **паритет с десктопной админкой** — см. [TG_ADMIN_PANEL.md](TG_ADMIN_PANEL.md)
 - [ ] Эфемерные сообщения для меню в группах (оценить)
-- [ ] `snapmatch-headless run`: бот работает без окна
+- [x] `snapmatch-headless run`: бот работает без окна (сквозные тесты на фальшивых Telegram и модели)
 
 ### 4. MCP (`snapmatch-mcp`) `[ ]`
 - [ ] Транспорты stdio / SSE / streamable HTTP через rmcp
