@@ -9,6 +9,7 @@ mod fsutil;
 pub mod paths;
 pub mod secret;
 pub mod settings;
+pub mod store;
 
 pub use fsutil::write_atomic;
 

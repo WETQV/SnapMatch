@@ -19,6 +19,7 @@ snapmatch-telegram = { path = "crates/snapmatch-telegram" }
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 fernet = { version = "0.2", default-features = false, features = ["rustcrypto"] }
 regex = "1"

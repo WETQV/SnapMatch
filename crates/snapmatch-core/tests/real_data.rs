@@ -112,3 +112,19 @@ fn legacy_database_migrates_without_losing_rows() {
 fn current_database_migrates() {
     check_db("current", &[("users", 0)]);
 }
+
+#[test]
+fn legacy_rows_read_through_store() {
+    use snapmatch_core::store::{messages, users};
+    let Some(src) = private("legacy") else { return };
+    let tmp = copy_to_temp(&src, &["database.db"]);
+    let (conn, _) = db::open(&tmp.path().join("database.db")).unwrap();
+    let all = users::all(&conn).unwrap();
+    assert_eq!(all.len(), 4);
+    assert!(all.iter().all(|u| !u.display_name().is_empty()));
+    let history = messages::active(&conn, &messages::HistoryFilter::default(), 10_000).unwrap();
+    assert!(history.len() <= 677 && !history.is_empty());
+    assert!(history.iter().all(|m| m.role == "user" || m.role == "assistant" || m.role == "system"), "роли");
+    let groups = messages::groups(&conn, 50).unwrap();
+    assert!(groups.len() <= 1);
+}

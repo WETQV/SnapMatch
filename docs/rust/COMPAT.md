@@ -104,3 +104,9 @@ telegram_menu, telegram_token, temperature, top_k, top_p
 `testdata/private/` в `.gitignore`. Туда кладём **копии** (не оригиналы) `config.json`,
 `.encryption_key`, `database.db`. Тесты совместимости ищут их там и пропускаются, если
 файлов нет (например, в CI).
+
+## Время в базе
+
+- `users.last_activity`: **локальное** время, `YYYY-MM-DD HH:MM:SS.ffffff` (Python `datetime.now()`).
+- `messages.timestamp`, `edited_at`, `created_at` и другие поля по умолчанию: **UTC**, `YYYY-MM-DD HH:MM:SS` (`CURRENT_TIMESTAMP`).
+- Rust пишет те же форматы в тех же поясах; сравнения «онлайн за 2 минуты» идут по локальному времени, как в 1.0.x.
