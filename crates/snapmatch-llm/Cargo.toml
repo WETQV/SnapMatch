@@ -7,12 +7,21 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes = { workspace = true }
+futures-util = { workspace = true }
 regex = { workspace = true }
+reqwest = { workspace = true }
+rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 snapmatch-core = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+
+[dev-dependencies]
+wiremock = { workspace = true }
 
 [lints]
 workspace = true

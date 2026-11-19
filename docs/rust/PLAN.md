@@ -115,15 +115,23 @@ SnapMatch-rust/
 
 Отложено: секреты в системном хранилище (`keyring`) — см. «Открытые вопросы».
 
-### 2. Модели (`snapmatch-llm`) `[ ]`
-- [ ] Общий трейт провайдера; OpenAI-совместимый (OpenAI, OpenRouter, Groq, Ollama, свой
-      URL) и Anthropic Messages
-- [ ] Стриминг SSE, reasoning-параметры, tool calls в обоих форматах
-- [ ] Стратегии распределения (`load_balancing_strategy`), ретраи, таймауты, отмена
-- [ ] Подсчёт токенов (tiktoken-rs + эвристика), учёт cache-токенов Anthropic
-- [ ] Порт с проверкой против Python: `text_cleaner`, `model_request_builder`,
-      `markdown_formatter`, `llm_response`
-- [ ] Защита от SSRF для пользовательских URL (как `ipaddress`-проверки сейчас)
+### 2. Модели (`snapmatch-llm`) `[x]`
+- [x] Клиент OpenAI-совместимых API (OpenAI, OpenRouter, Groq, Chutes, Ollama, LM Studio, свой URL)
+      и Anthropic Messages; один HTTP-пул, TLS через rustls + ring, сертификаты из системы
+- [x] SSE-стриминг для **обоих** API (в 1.0.x Anthropic не стримился), usage из стрима
+- [x] Повторы: сеть, 429, 5xx; у Chutes до 12 попыток и «No matching cord»
+- [x] Reasoning: все провайдеры и режимы; откат без reasoning, если сервер не понял, с
+      запоминанием до перезагрузки
+- [x] Пул моделей: round_robin / random_weighted / least_used, vision, eligible, min_context;
+      выбор = бронь (`Lease`)
+- [x] Движок: цикл MCP-инструментов (OpenAI и Anthropic), лимит вызовов, «сырые» tool_call в
+      тексте, повтор на пустой ответ и плейсхолдер, учёт токенов (API или локальная оценка)
+- [x] Сверка с Python: 2128 эталонных случаев (`tests/fixtures/python_golden.json`)
+- [x] `token_usage` в базе с подрезкой до 50 000 строк
+- [x] `snapmatch-headless ask [--model ID] [--no-stream] "вопрос"`
+- [ ] Точный подсчёт токенов (tiktoken-rs) — решить вместе с размером сборки, см. вопросы
+
+Отличия от 1.0.x (исправленные ошибки) — в [BEHAVIOR_CHANGES.md](BEHAVIOR_CHANGES.md).
 
 ### 3. Бот (`snapmatch-bot`) `[ ]`
 - [ ] teloxide, long polling, команды `/start`, сброс истории и контекста, перезагрузка моделей
@@ -181,6 +189,9 @@ SnapMatch-rust/
 - [ ] Версия 2.0.0
 
 ## Открытые вопросы
+
+- tiktoken-rs добавляет в бинарник словари (несколько МБ). Собранная 1.0.x на деле считала
+  эвристикой (tiktoken качает словари из сети). Оставить эвристику или взять точный подсчёт?
 
 - Хранить секреты в системном хранилище (Windows Credential Manager, Secret Service)
   через `keyring` вместо `ENC:` в файле? Удобно и безопаснее, но нужна миграция в обе

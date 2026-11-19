@@ -4,6 +4,7 @@
 //! ```text
 //! snapmatch-headless [--data-dir DIR] check     # отчёт, ничего не меняет
 //! snapmatch-headless [--data-dir DIR] upgrade   # нормализует config.json и мигрирует базу
+//! snapmatch-headless [--data-dir DIR] ask [--model ID] [--no-stream] "вопрос"
 //! snapmatch-headless version
 //! ```
 
@@ -16,7 +17,7 @@ use snapmatch_core::db;
 use snapmatch_core::paths::{DataDir, DataDirSource};
 use snapmatch_core::settings::{Settings, SettingsStore};
 
-const USAGE: &str = "использование: snapmatch-headless [--data-dir DIR] <check|upgrade|version>";
+const USAGE: &str = "использование: snapmatch-headless [--data-dir DIR] <check|upgrade|ask [--model ID] [--no-stream] ТЕКСТ|version>";
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -35,6 +36,7 @@ fn main() -> ExitCode {
 fn run() -> anyhow::Result<ExitCode> {
     let mut data_dir = None;
     let mut command = None;
+    let mut ask = AskArgs::default();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -43,8 +45,11 @@ fn run() -> anyhow::Result<ExitCode> {
                     args.next().context("после --data-dir нужен путь")?,
                 ))
             }
+            "--model" => ask.model = Some(args.next().context("после --model нужен ID модели")?),
+            "--no-stream" => ask.stream = false,
             "-h" | "--help" => command = Some("help".to_owned()),
             _ if command.is_none() => command = Some(arg),
+            _ if command.as_deref() == Some("ask") => ask.text.push(arg),
             _ => bail!("лишний аргумент «{arg}»\n{USAGE}"),
         }
     }
@@ -58,6 +63,12 @@ fn run() -> anyhow::Result<ExitCode> {
         Some("version") => writeln!(out, "SnapMatch {}", snapmatch_core::APP_VERSION)?,
         Some("check") => return check(&mut out, dir),
         Some("upgrade") => upgrade(&mut out, dir)?,
+        Some("ask") => {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            rt.block_on(ask_model(&mut out, dir, ask))?;
+        }
         Some("help") => writeln!(out, "{USAGE}")?,
         _ => bail!("{USAGE}"),
     }
@@ -224,4 +235,96 @@ fn on(flag: bool) -> &'static str {
     } else {
         "выключен"
     }
+}
+
+#[derive(Debug)]
+struct AskArgs {
+    model: Option<String>,
+    stream: bool,
+    text: Vec<String>,
+}
+
+impl Default for AskArgs {
+    fn default() -> Self {
+        Self {
+            model: None,
+            stream: true,
+            text: Vec::new(),
+        }
+    }
+}
+
+/// Расход токенов печатается в stderr: проверочный запрос не пишет в базу.
+struct PrintUsage;
+
+impl snapmatch_llm::engine::UsageSink for PrintUsage {
+    fn record(&self, model_id: &str, input: u64, output: u64) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "[{model_id}] токены: вход {input}, выход {output}"
+        );
+    }
+}
+
+async fn ask_model(
+    out: &mut impl std::io::Write,
+    dir: DataDir,
+    args: AskArgs,
+) -> anyhow::Result<()> {
+    use futures_util::StreamExt as _;
+    use snapmatch_llm::engine::{Engine, NoTools};
+    use snapmatch_llm::pool::{ModelPool, Requirements};
+    use std::sync::Arc;
+
+    let question = args.text.join(" ");
+    if question.trim().is_empty() {
+        bail!("нужен текст вопроса\n{USAGE}");
+    }
+    let store = SettingsStore::open_existing(dir)?;
+    let (settings, _) = store.read().context("чтение config.json")?;
+    let http = snapmatch_llm::client::http_client()?;
+    let (pool, errors) = ModelPool::from_settings(&settings, &http);
+    for (id, e) in &errors {
+        writeln!(out, "модель {id} пропущена: {e}")?;
+    }
+    let req = Requirements {
+        eligible: args.model.clone().map(|m| vec![m]),
+        ..Requirements::default()
+    };
+    let lease = pool.select(&req).context(match &args.model {
+        Some(m) => format!("модель {m} не найдена среди активных"),
+        None => "нет активных моделей".to_owned(),
+    })?;
+    writeln!(
+        out,
+        "Модель: {} ({})",
+        lease.model_id,
+        lease.client.provider().as_str()
+    )?;
+
+    let mut messages = Vec::new();
+    if !settings.system_prompt.trim().is_empty() {
+        messages.push(serde_json::json!({"role": "system", "content": settings.system_prompt}));
+    }
+    messages.push(serde_json::json!({"role": "user", "content": question}));
+    let engine = Arc::new(Engine::new(
+        Arc::new(NoTools),
+        Arc::new(PrintUsage),
+        Arc::new(snapmatch_llm::tokens::Heuristic),
+    ));
+
+    if args.stream {
+        let mut stream = engine.stream(Arc::new(lease), messages, &settings).await?;
+        while let Some(part) = stream.next().await {
+            write!(out, "{}", part?)?;
+            out.flush()?;
+        }
+        writeln!(out)?;
+    } else {
+        match engine.respond(&lease, messages, &settings, None).await {
+            Ok(text) => writeln!(out, "{text}")?,
+            Err(e) => writeln!(out, "{e}\n  причина: {:?}", std::error::Error::source(&e))?,
+        }
+    }
+    Ok(())
 }

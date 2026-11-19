@@ -3,6 +3,9 @@
 //! подсчёт токенов. Порт `bot/handlers/services/model_client_manager.py` и соседей.
 
 pub mod anthropic_format;
+pub mod client;
+pub mod engine;
+pub mod pool;
 pub mod provider;
 pub mod pyjson;
 pub mod request;

@@ -42,7 +42,9 @@ fn convert_part(part: &Value) -> Option<Value> {
         Some("text") => {
             Some(json!({"type": "text", "text": part.get("text").cloned().unwrap_or(json!(""))}))
         }
-        Some("tool_use" | "tool_result") => Some(part.clone()),
+        // thinking-блоки с подписью Anthropic требует вернуть как есть при вызовах инструментов
+        // (1.0.x их выбрасывал, и thinking + tools падал с ошибкой).
+        Some("tool_use" | "tool_result" | "thinking" | "redacted_thinking") => Some(part.clone()),
         Some("image_url") => {
             let url = part
                 .pointer("/image_url/url")

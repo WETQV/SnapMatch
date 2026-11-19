@@ -390,6 +390,31 @@ fn v1_python_schema(tx: &Transaction<'_>) -> rusqlite::Result<Vec<String>> {
     Ok(added)
 }
 
+/// Сколько последних строк `token_usage` хранить (как `MAX_ROWS` в 1.0.x).
+pub const TOKEN_USAGE_MAX_ROWS: i64 = 50_000;
+
+/// Расход токенов одного запроса (`UsageDB.add_usage` в 1.0.x). Каждые 500 вставок
+/// старые строки сверх [`TOKEN_USAGE_MAX_ROWS`] удаляются.
+pub fn add_token_usage(
+    conn: &Connection,
+    model_id: &str,
+    input: u64,
+    output: u64,
+) -> rusqlite::Result<()> {
+    let clamp = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
+    conn.execute(
+        "INSERT INTO token_usage (model_id, input_tokens, output_tokens) VALUES (?1, ?2, ?3)",
+        rusqlite::params![model_id, clamp(input), clamp(output)],
+    )?;
+    if conn.last_insert_rowid() % 500 == 0 {
+        conn.execute(
+            "DELETE FROM token_usage WHERE id <= (SELECT MAX(id) FROM token_usage) - ?1",
+            [TOKEN_USAGE_MAX_ROWS],
+        )?;
+    }
+    Ok(())
+}
+
 /// Чем база отличается от схемы этой сборки. Ничего не меняет.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SchemaStatus {
@@ -460,6 +485,21 @@ mod tests {
         let second = migrate(&mut c).unwrap();
         assert_eq!((second.from_version, second.to_version), (1, 1));
         assert!(inspect(&c).unwrap().up_to_date());
+    }
+
+    #[test]
+    fn token_usage_insert() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate(&mut c).unwrap();
+        add_token_usage(&c, "m", 10, 2).unwrap();
+        let row: (String, i64, i64) = c
+            .query_row(
+                "SELECT model_id, input_tokens, output_tokens FROM token_usage",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("m".into(), 10, 2));
     }
 
     #[test]
