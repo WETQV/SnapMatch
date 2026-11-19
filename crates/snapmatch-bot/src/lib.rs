@@ -6,3 +6,4 @@ pub mod addressing;
 pub mod context;
 pub mod history;
 pub mod prompt;
+pub mod queue;
