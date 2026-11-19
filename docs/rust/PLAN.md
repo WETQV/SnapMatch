@@ -42,7 +42,8 @@ SnapMatch-rust/
 │   ├── snapmatch-llm/      клиенты моделей, стриминг, стратегии, токены
 │   ├── snapmatch-mcp/      MCP-клиент (rmcp), права, аудит
 │   ├── snapmatch-voice/    STT: облако; Vosk за feature `local-stt`
-│   ├── snapmatch-bot/      teloxide: команды, меню, очередь, группы, секретарь
+│   ├── snapmatch-telegram/ свой клиент Bot API 10.4 (типы, методы, UTF-16)
+│   ├── snapmatch-bot/      команды, меню, очередь, группы, секретарь
 │   └── snapmatch-cli/      `snapmatch-headless`: запуск без окна
 ├── app/                    (этап 7) Tauri 2: src-tauri, команды IPC, трей
 ├── ui/                     (этап 7) Svelte 5 + Vite + TypeScript
@@ -59,7 +60,7 @@ SnapMatch-rust/
 | Задача | Крейт | Версия на 19.11.2026 |
 |---|---|---|
 | Async-рантайм | tokio | 1.54 |
-| Telegram Bot API (+ Business) | teloxide | 0.17 (teloxide-core 0.13) |
+| Telegram Bot API (+ Business) | свой крейт `snapmatch-telegram` (reqwest + serde) | Bot API 10.4; teloxide отстаёт (9.0), см. TELEGRAM_API.md |
 | HTTP, SSE-стриминг | reqwest | 0.13 |
 | MCP | rmcp | 3.11 |
 | SQLite | rusqlite (`bundled`) | 0.42 (0.43 не прошёл 7-дневный карантин) |
@@ -134,7 +135,9 @@ SnapMatch-rust/
 Отличия от 1.0.x (исправленные ошибки) — в [BEHAVIOR_CHANGES.md](BEHAVIOR_CHANGES.md).
 
 ### 3. Бот (`snapmatch-bot`) `[ ]`
-- [ ] teloxide, long polling, команды `/start`, сброс истории и контекста, перезагрузка моделей
+- [x] `snapmatch-telegram`: свой клиент Bot API 10.4 (типы апдейтов, ~15 методов, черновики с `can_stop`,
+      стили и `disabled` у кнопок, flood control, токен не попадает в ошибки)
+- [ ] Long polling; команды `/start`, сброс истории и контекста, перезагрузка моделей
 - [ ] Меню (`menu_handlers` + `menu_renderer`) — callback-данные совместимы со старыми кнопками
 - [ ] Очередь запросов, приоритеты пользователей, параллельный режим групп
 - [ ] Контекст и сводки истории (`context_manager`, `history_manager`)
@@ -179,7 +182,8 @@ SnapMatch-rust/
 - [ ] Доступность: клавиатура, фокус, `prefers-reduced-motion`, контраст
 - [ ] Дизайн можно переделывать (решение от 19.11.2026). Прогнать тексты и декор через правила
       скилла **unslop-ui** (`~/.agents/skills/unslop-ui`, U1–U20 + `references/tokens.md`);
-      сам скилл запускается только командой `/unslop-ui` от пользователя
+      сам скилл запускается только командой `/unslop-ui` от пользователя.
+      **НАПОМНИТЬ пользователю запустить `/unslop-ui` в начале этапа и после первых экранов.**
 
 ### 8. Сборка и выпуск `[ ]`
 - [ ] Windows: NSIS или MSI от Tauri, либо текущий Inno Setup поверх exe

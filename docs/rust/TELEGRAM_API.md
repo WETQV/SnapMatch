@@ -47,3 +47,44 @@ guest mode (10.0), live photo (10.0).
 
 Полные таблицы `InputRichMessage`, `InputRichBlock*`, `RichText*`, `EphemeralMessageParameters`
 и точные значения `style` для кнопок: в отчёте были только заголовки этих разделов.
+
+## Точные поля (сверено по таблицам https://core.telegram.org/bots/api, 19.11.2026)
+
+**`Update`**: `update_id` + ровно одно из: `message`, `edited_message`, `channel_post`,
+`edited_channel_post`, `business_connection`, `business_message`, `edited_business_message`,
+`deleted_business_messages`, `guest_message`, `message_reaction`, `message_reaction_count`,
+`inline_query`, `chosen_inline_result`, `callback_query`, `widget_query`, `shared_widget_query`,
+`shipping_query`, `pre_checkout_query`, `purchased_paid_media`, `poll`, `poll_answer`,
+`my_chat_member`, `chat_member`, `chat_join_request`, `chat_boost`, `removed_chat_boost`,
+`managed_bot`, `subscription`, **`stopped_message_generation`**.
+
+**`MessageGenerationStopped`**: `chat: Chat`, `message_thread_id?: Integer`, `draft_id: Integer`.
+
+**`InlineKeyboardButton`**: `text`, `icon_custom_emoji_id?`, `style?` (только `"danger"`,
+`"success"`, `"primary"`; совпадает с `STYLE_BY_KIND` в 1.0.x), `url?`, `callback_data?`, …,
+`disabled?: DisabledButton` (пустой объект `{}`, с 10.3).
+`icon_custom_emoji_id` работает, только если у бота есть купленный username на Fragment или
+владелец с Premium.
+
+**`sendMessageDraft`**: `chat_id` (Integer, только личный чат), `message_thread_id?`,
+`draft_id` (≠ 0; тот же id = анимированное обновление), `text?` (0–4096; пусто = «Thinking…»),
+`parse_mode?`, `entities?`, `can_stop?`, `keep_on_stop?`. Черновик живёт ~30 с, в конце
+обязателен обычный `sendMessage`.
+
+**`InputRichMessage`**: ровно одно из `markdown`, `html`, `blocks`; плюс `media?`, `is_rtl?`,
+`skip_entity_detection?`. 1.0.x использует форму `{"markdown": …}` / `{"html": …}`.
+
+**`getUpdates.allowed_updates`**: пустой список = все типы, кроме `chat_member`,
+`message_reaction`, `message_reaction_count`. Нам нужен явный список: `message`,
+`edited_message`, `callback_query`, `my_chat_member`, `business_connection`, `business_message`,
+`edited_business_message`, `deleted_business_messages`, `stopped_message_generation`.
+
+## Решение: свой клиент Bot API вместо teloxide
+
+Бот использует около 15 методов (`getMe`, `getUpdates`, `deleteWebhook`, `sendMessage`,
+`editMessageText`, `deleteMessage`, `answerCallbackQuery`, `sendChatAction`, `getFile` +
+скачивание, `getChatMember`, `getBusinessConnection`, `readBusinessMessage`, `sendRichMessage`,
+`sendRichMessageDraft`, `sendMessageDraft`). teloxide отстаёт на год (9.0 против 10.4), и
+поверх него всё равно пришлось бы писать сырые вызовы, то есть держать две системы типов.
+Поэтому крейт `snapmatch-telegram`: reqwest + serde, только нужные поля, всё остальное
+сохраняется в `extra` и не теряется.
