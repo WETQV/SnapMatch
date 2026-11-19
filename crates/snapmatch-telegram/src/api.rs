@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use snapmatch_core::secret::Secret;
 
 use crate::types::{
-    ALLOWED_UPDATES, ChatMember, File, InlineKeyboardMarkup, Message, Update, User,
+    ALLOWED_UPDATES, ChatMember, File, InlineKeyboardMarkup, Message, Sticker, StickerSet, Update,
+    User,
 };
 
 const API_URL: &str = "https://api.telegram.org";
