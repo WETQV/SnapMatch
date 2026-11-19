@@ -4,4 +4,5 @@
 pub mod access;
 pub mod addressing;
 pub mod context;
+pub mod history;
 pub mod prompt;
