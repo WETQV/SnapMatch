@@ -1,0 +1,170 @@
+# SnapMatch 2.0: переписываем на Rust
+
+Ветка `rust/rewrite`, папка `SnapMatch-rust/` (git worktree общего репозитория).
+Начато 19.11.2026. Отправная точка: `feature/new-ui` @ `1531faa` (SnapMatch 1.0.5.0).
+
+## Зачем
+
+| | 1.0.x (Python + PyQt6) | 2.0 (цель) |
+|---|---|---|
+| Размер сборки Linux | 93 МБ (из них Qt около 50 МБ) | 15–20 МБ |
+| Интерфейс | PyQt6, 11 тыс. строк | Tauri 2 + Svelte 5, системный WebView |
+| Запуск | распаковка PyInstaller, секунды | почти мгновенный |
+| HTTP-стеки | два (aiohttp и httpx) | один (reqwest) |
+
+Подробный разбор того, что тянет Python-версия: [PYTHON_AUDIT.md](PYTHON_AUDIT.md).
+
+## Главные правила
+
+1. **Python-версия остаётся эталоном.** Её код лежит в этом же дереве (`bot/`, `utils/`,
+   `config/`, `gui/`, `main.py`), пока Rust-версия не догонит её по возможностям. Удаляем
+   на этапе 8.
+2. **Данные пользователя переходят сами.** Тот же `config.json` (с секретами `ENC:`),
+   тот же `.encryption_key`, тот же `database.db`, те же каталоги данных.
+   См. [COMPAT.md](COMPAT.md).
+3. **Не переносим мёртвый код.** Список в аудите.
+4. **Каждый этап заканчивается рабочим результатом**, который можно запустить и проверить.
+5. **Логику проверяем против Python.** Чистые функции переносим через
+   [rust-anything](https://github.com/erkamyaman/rust-anything): он записывает поведение
+   Python и сверяет с ним Rust-версию (`record`, затем `diff`, затем `gate`). Сам
+   инструмент не обязателен: те же записанные кейсы можно гонять как обычные тесты.
+6. **Код пишем на Rust 1.100, edition 2024.** Приёмы описаны в [RUST_NOTES.md](RUST_NOTES.md).
+
+## Устройство
+
+```
+SnapMatch-rust/
+├── Cargo.toml              workspace, общие версии, линты, release-профиль
+├── rust-toolchain.toml     Rust 1.100 закреплён
+├── .cargo/config.toml      карантин для свежих версий крейтов (7 дней)
+├── crates/
+│   ├── snapmatch-core/     пути, настройки + Fernet, SQLite, общие типы, события
+│   ├── snapmatch-llm/      клиенты моделей, стриминг, стратегии, токены
+│   ├── snapmatch-mcp/      MCP-клиент (rmcp), права, аудит
+│   ├── snapmatch-voice/    STT: облако; Vosk за feature `local-stt`
+│   ├── snapmatch-bot/      teloxide: команды, меню, очередь, группы, секретарь
+│   └── snapmatch-cli/      `snapmatch-headless`: запуск без окна
+├── app/                    (этап 7) Tauri 2: src-tauri, команды IPC, трей
+├── ui/                     (этап 7) Svelte 5 + Vite + TypeScript
+└── docs/rust/              этот план и заметки
+```
+
+Зависимости между крейтами идут в одну сторону: `core` ← `llm`, `mcp`, `voice` ← `bot` ←
+`cli` / `app`. Интерфейс общается с ядром только через команды Tauri (запрос и ответ) и
+события (поток: логи, статус сервера, новые сообщения, счётчики). Прямых вызовов «из окна
+в базу», как сейчас в `gui/`, больше нет.
+
+## Стек
+
+| Задача | Крейт | Версия на 19.11.2026 |
+|---|---|---|
+| Async-рантайм | tokio | 1.54 |
+| Telegram Bot API (+ Business) | teloxide | 0.17 (teloxide-core 0.13) |
+| HTTP, SSE-стриминг | reqwest | 0.13 |
+| MCP | rmcp | 3.11 |
+| SQLite | rusqlite (`bundled`) | 0.43 |
+| Fernet | fernet | 0.2 |
+| Токены | tiktoken-rs | 0.12 |
+| Сериализация | serde, serde_json | 1.0 |
+| Ошибки | thiserror (библиотеки), anyhow (бинарники) | 2.0 / 1.0 |
+| Логи | tracing, tracing-subscriber | 0.1 |
+| GUI | tauri | **2.12** (не 3.0-alpha) |
+| Плагины Tauri | single-instance 2.5, window-state 2.5, dialog 2.8, opener 2.7, log 2.10 | |
+| Фронтенд | Svelte 5.58, Vite 8.3, @tauri-apps/api 2.12 | |
+| Локальный STT | vosk (необязательно) | 0.3 |
+
+Версии сверены через `cargo info` и `npm view`. Обращаем внимание: у Tauri и его плагинов
+`cargo info` по умолчанию показывает 3.0-alpha, поэтому указываем `tauri = "2"`.
+
+## Этапы
+
+Отметки: `[ ]` не начато, `[~]` в работе, `[x]` готово.
+
+### 0. Каркас `[x]`
+- [x] Worktree `SnapMatch-rust/`, ветка `rust/rewrite`
+- [x] Workspace, edition 2024, Rust 1.100 закреплён
+- [x] Линты: `unsafe_code = deny`, clippy (`unwrap_used`, `expect_used`, …),
+      `cargo::unused_dependencies = deny`
+- [x] Карантин для свежих версий: `registry.global-min-publish-age = "7 days"`
+- [x] Аудит Python-версии, план, заметки о совместимости
+- [ ] CI: `cargo fmt --check`, `cargo clippy`, `cargo test` на Linux и Windows
+
+### 1. Основа (`snapmatch-core`) `[ ]`
+- [ ] Каталог данных: `SNAPMATCH_DATA_DIR` → `config.json` в текущей папке (портативный
+      режим) → `%LOCALAPPDATA%\SnapMatch` / `$XDG_DATA_HOME/snapmatch`
+- [ ] Fernet и формат `ENC:` (двойной base64), поиск `.encryption_key`
+- [ ] Типизированные настройки (serde) + сохранение неизвестных ключей (`#[serde(flatten)]`),
+      чтобы не терять поля, которые Rust-версия ещё не знает
+- [ ] Атомарная запись `config.json` (временный файл + rename), `config.json.bak`
+- [ ] SQLite: открыть существующую базу, WAL, `user_version`-миграции поверх
+      текущей схемы (16 таблиц)
+- [ ] Тесты на копиях настоящих файлов из `testdata/private/` (в git не попадают)
+- [ ] `snapmatch-headless check`: прочитать конфиг и базу и показать сводку
+
+**Готово, когда:** headless-бинарник открывает настоящие `config.json`/`database.db`
+от 1.0.5.0, расшифровывает токен, а Python-версия после этого по-прежнему с ними работает.
+
+### 2. Модели (`snapmatch-llm`) `[ ]`
+- [ ] Общий трейт провайдера; OpenAI-совместимый (OpenAI, OpenRouter, Groq, Ollama, свой
+      URL) и Anthropic Messages
+- [ ] Стриминг SSE, reasoning-параметры, tool calls в обоих форматах
+- [ ] Стратегии распределения (`load_balancing_strategy`), ретраи, таймауты, отмена
+- [ ] Подсчёт токенов (tiktoken-rs + эвристика), учёт cache-токенов Anthropic
+- [ ] Порт с проверкой против Python: `text_cleaner`, `model_request_builder`,
+      `markdown_formatter`, `llm_response`
+- [ ] Защита от SSRF для пользовательских URL (как `ipaddress`-проверки сейчас)
+
+### 3. Бот (`snapmatch-bot`) `[ ]`
+- [ ] teloxide, long polling, команды `/start`, сброс истории и контекста, перезагрузка моделей
+- [ ] Меню (`menu_handlers` + `menu_renderer`) — callback-данные совместимы со старыми кнопками
+- [ ] Очередь запросов, приоритеты пользователей, параллельный режим групп
+- [ ] Контекст и сводки истории (`context_manager`, `history_manager`)
+- [ ] Доступ: политика бота, баны, админы, роли
+- [ ] Rich-сообщения, HTML/Markdown-форматирование, картинки
+- [ ] `snapmatch-headless run`: бот работает без окна
+
+### 4. MCP (`snapmatch-mcp`) `[ ]`
+- [ ] Транспорты stdio / SSE / streamable HTTP через rmcp
+- [ ] Реестр серверов, discovery инструментов, статусы в БД
+- [ ] Права на инструменты по контексту, аудит вызовов
+- [ ] Корректная остановка дочерних процессов (Windows: Job Object; Linux: группа процессов)
+
+### 5. Голос (`snapmatch-voice`) `[ ]`
+- [ ] OpenAI / Groq / свой endpoint: отправляем OGG/Opus из Telegram как есть, без ffmpeg
+- [ ] История расшифровок в БД
+- [ ] Vosk за feature `local-stt`: декодирование Opus без ffmpeg (крейты `ogg` + декодер Opus)
+      — проверить на этапе, это может убрать ffmpeg из сборки совсем
+
+### 6. Секретарь `[ ]`
+- [ ] Business-подключения, входящие, debounce, ожидающие ответы, блокировки
+- [ ] Профили, шаблоны промптов, история промптов, сессии
+
+### 7. Интерфейс (Tauri 2 + Svelte 5) `[ ]`
+- [ ] **Перед началом на Linux:**
+      `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev`
+- [ ] Каркас `app/` + `ui/`, capabilities (только нужные разрешения для окна)
+- [ ] Типизированный IPC: команды с `serde` и TS-типы из Rust (выбрать ts-rs или
+      tauri-specta, на 19.11.2026 tauri-specta всё ещё в rc)
+- [ ] Своя рамка окна (`decorations: false`), трей, одна копия приложения
+      (`tauri-plugin-single-instance`), позиция и размер окна (`window-state`)
+- [ ] Дизайн-токены из `gui/design/tokens.py` → CSS-переменные; темы светлая / тёмная /
+      OLED / системная, акцентный цвет
+- [ ] Экраны: Пользователи, Настройки, Голос, Расшифровки, Доп. настройки, MCP, Секретарь,
+      Статистика, логи
+- [ ] Доступность: клавиатура, фокус, `prefers-reduced-motion`, контраст
+
+### 8. Сборка и выпуск `[ ]`
+- [ ] Windows: NSIS или MSI от Tauri, либо текущий Inno Setup поверх exe
+- [ ] Linux: `.deb` (Tauri bundler), зависимость от `libwebkit2gtk-4.1-0`
+- [ ] GitHub Actions: сборка, тесты, релиз
+- [ ] Удалить Python-код, `snapmatch.spec`, `requirements*.txt`; обновить README и CHANGELOG
+- [ ] Версия 2.0.0
+
+## Открытые вопросы
+
+- Хранить секреты в системном хранилище (Windows Credential Manager, Secret Service)
+  через `keyring` вместо `ENC:` в файле? Удобно и безопаснее, но нужна миграция в обе
+  стороны. Решить к концу этапа 1.
+- Генерация TS-типов: ts-rs (стабильный) или tauri-specta (rc). Решить в начале этапа 7.
+- Нужен ли вообще локальный Vosk, или достаточно облачного STT? От этого зависит,
+  останется ли ffmpeg.

@@ -93,3 +93,11 @@ version_info.txt
 # Keep public templates and documentation assets
 !config.example.json
 !docs/screenshots/*.png
+
+# Rust / Tauri (rust/rewrite)
+/target/
+**/node_modules/
+/ui/dist/
+/app/gen/
+# Копии настоящих config.json / database.db / .encryption_key для тестов совместимости
+/testdata/private/
