@@ -8,3 +8,5 @@ pub mod format;
 pub mod history;
 pub mod prompt;
 pub mod queue;
+pub mod reply;
+pub mod rich;

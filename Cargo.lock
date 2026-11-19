@@ -1409,13 +1409,18 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "fancy-regex",
+ "futures-util",
  "regex",
+ "reqwest",
+ "rustls",
  "serde_json",
  "snapmatch-core",
  "snapmatch-llm",
  "snapmatch-telegram",
  "tokio",
+ "tokio-util",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]

@@ -16,7 +16,14 @@ snapmatch-core = { workspace = true }
 snapmatch-llm = { workspace = true }
 snapmatch-telegram = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
+futures-util = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+rustls = { workspace = true }
+wiremock = { workspace = true }
 
 [lints]
 workspace = true

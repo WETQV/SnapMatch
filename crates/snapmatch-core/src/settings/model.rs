@@ -29,6 +29,8 @@ pub struct Settings {
     pub chat_system_notifications: bool,
     pub format_markdown: bool,
     pub format_html: bool,
+    /// Ответ по кускам по мере генерации (в 1.0.x ключ был вне описанных настроек).
+    pub stream_mode: bool,
     pub rich_messages: RichMessages,
     pub admin_telegram_ids: Vec<i64>,
     pub telegram_menu: TelegramMenu,
@@ -90,6 +92,7 @@ impl Default for Settings {
             chat_system_notifications: true,
             format_markdown: true,
             format_html: true,
+            stream_mode: false,
             rich_messages: RichMessages::default(),
             admin_telegram_ids: Vec::new(),
             telegram_menu: TelegramMenu::default(),
