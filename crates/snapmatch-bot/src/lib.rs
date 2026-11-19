@@ -1,2 +1,7 @@
-//! Telegram-бот на teloxide: команды, меню, очередь запросов, группы, роли,
-//! доступ, режим секретаря (Telegram Business). Порт `bot/handlers/`.
+//! Telegram-бот SnapMatch: входящие сообщения, контекст для модели, очередь, ответы,
+//! команды, меню, группы, доступ, режим секретаря. Порт `bot/handlers/`.
+
+pub mod access;
+pub mod addressing;
+pub mod context;
+pub mod prompt;

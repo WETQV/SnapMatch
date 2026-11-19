@@ -124,7 +124,12 @@ fn legacy_rows_read_through_store() {
     assert!(all.iter().all(|u| !u.display_name().is_empty()));
     let history = messages::active(&conn, &messages::HistoryFilter::default(), 10_000).unwrap();
     assert!(history.len() <= 677 && !history.is_empty());
-    assert!(history.iter().all(|m| m.role == "user" || m.role == "assistant" || m.role == "system"), "роли");
+    assert!(
+        history
+            .iter()
+            .all(|m| m.role == "user" || m.role == "assistant" || m.role == "system"),
+        "роли"
+    );
     let groups = messages::groups(&conn, 50).unwrap();
     assert!(groups.len() <= 1);
 }

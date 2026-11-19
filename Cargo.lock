@@ -1379,6 +1379,16 @@ checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 [[package]]
 name = "snapmatch-bot"
 version = "2.0.0-alpha.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "regex",
+ "serde_json",
+ "snapmatch-core",
+ "snapmatch-llm",
+ "snapmatch-telegram",
+ "tracing",
+]
 
 [[package]]
 name = "snapmatch-cli"
