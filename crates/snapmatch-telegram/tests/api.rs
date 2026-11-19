@@ -204,3 +204,27 @@ async fn download_respects_size_limit() {
     assert_eq!(b.download("voice/a.oga", 100).await.unwrap().len(), 100);
     assert!(b.download("voice/a.oga", 99).await.is_err());
 }
+
+#[tokio::test]
+async fn emoji_pack_by_name() {
+    let server = MockServer::start().await;
+    Mock::given(path(format!("/bot{TOKEN}/getStickerSet")))
+        .and(body_partial_json(json!({"name": "SnapIcons"})))
+        .respond_with(ok(json!({"name": "SnapIcons", "title": "Snap", "sticker_type": "custom_emoji", "stickers": [
+            {"file_id": "f1", "file_unique_id": "u1", "type": "custom_emoji", "is_animated": true, "is_video": false, "width": 100, "height": 100, "emoji": "📊", "custom_emoji_id": "5368324170671202286"}
+        ]})))
+        .mount(&server)
+        .await;
+    let set = bot(&server)
+        .await
+        .get_sticker_set("SnapIcons")
+        .await
+        .unwrap();
+    assert_eq!(set.sticker_type, "custom_emoji");
+    assert!(set.stickers[0].is_animated);
+    assert_eq!(set.stickers[0].emoji.as_deref(), Some("📊"));
+    assert_eq!(
+        set.stickers[0].custom_emoji_id.as_deref(),
+        Some("5368324170671202286")
+    );
+}

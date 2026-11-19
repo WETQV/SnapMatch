@@ -253,6 +253,26 @@ impl Bot {
         self.call("readBusinessMessage", &p).await
     }
 
+    /// Набор стикеров или эмодзи по имени (из ссылки `t.me/addemoji/<имя>`).
+    pub async fn get_sticker_set(&self, name: &str) -> Result<StickerSet, TgError> {
+        self.call("getStickerSet", &json!({"name": name})).await
+    }
+
+    /// Сведения о кастомных эмодзи; Telegram принимает до 200 id за раз.
+    pub async fn get_custom_emoji_stickers(&self, ids: &[String]) -> Result<Vec<Sticker>, TgError> {
+        let mut out = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(200) {
+            let part: Vec<Sticker> = self
+                .call(
+                    "getCustomEmojiStickers",
+                    &json!({"custom_emoji_ids": chunk}),
+                )
+                .await?;
+            out.extend(part);
+        }
+        Ok(out)
+    }
+
     pub async fn get_file(&self, file_id: &str) -> Result<File, TgError> {
         self.call("getFile", &json!({"file_id": file_id})).await
     }

@@ -78,6 +78,8 @@ pub struct MessageEntity {
     /// Длина в кодовых единицах UTF-16.
     pub length: usize,
     pub user: Option<User>,
+    /// Для `custom_emoji`.
+    pub custom_emoji_id: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -244,6 +246,33 @@ pub struct MessageGenerationStopped {
     pub chat: Chat,
     pub message_thread_id: Option<i64>,
     pub draft_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sticker {
+    pub file_id: String,
+    /// `regular`, `mask` или `custom_emoji`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub is_animated: bool,
+    #[serde(default)]
+    pub is_video: bool,
+    /// Обычный эмодзи, к которому привязан стикер.
+    pub emoji: Option<String>,
+    pub custom_emoji_id: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StickerSet {
+    pub name: String,
+    pub title: String,
+    pub sticker_type: String,
+    pub stickers: Vec<Sticker>,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
