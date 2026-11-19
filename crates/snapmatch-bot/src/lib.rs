@@ -4,6 +4,7 @@
 pub mod access;
 pub mod addressing;
 pub mod context;
+pub mod format;
 pub mod history;
 pub mod prompt;
 pub mod queue;

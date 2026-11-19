@@ -21,6 +21,7 @@ base64 = "0.22"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+fancy-regex = "0.20"
 fernet = { version = "0.2", default-features = false, features = ["rustcrypto"] }
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider", "http2", "charset", "system-proxy"] }
