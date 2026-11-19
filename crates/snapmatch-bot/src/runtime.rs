@@ -2,7 +2,7 @@
 //! команды. Порт `main.py` (BotThread), `message_handlers.py`, `command_handlers.py`,
 //! `request_processor.process_request`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -132,6 +132,11 @@ pub struct Runtime {
     /// «Пауза»: сообщения сохраняются, но бот не отвечает.
     pub paused: AtomicBool,
     pub shutdown: CancellationToken,
+    pub started_at: std::time::Instant,
+    /// Telegram отверг кастомные эмодзи (нет Premium) — меню показывает обычные.
+    pub custom_emoji_broken: AtomicBool,
+    pub menu: crate::menu::MenuState,
+    chat_queues: Mutex<HashMap<i64, tokio::sync::mpsc::UnboundedSender<UpdateKind>>>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -208,6 +213,10 @@ impl Runtime {
             stats,
             paused: AtomicBool::new(false),
             shutdown: CancellationToken::new(),
+            started_at: std::time::Instant::now(),
+            custom_emoji_broken: AtomicBool::new(false),
+            menu: crate::menu::MenuState::default(),
+            chat_queues: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -248,6 +257,40 @@ impl Runtime {
         Ok(ids)
     }
 
+    /// Изменить и сохранить настройки (из меню). Модели не пересоздаются — для этого [`Self::reload`].
+    pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> anyhow::Result<Arc<Settings>> {
+        let store = SettingsStore::open(self.data_dir.clone())?;
+        let (mut settings, _) = store.load()?;
+        f(&mut settings);
+        store.save(&settings)?;
+        let settings = Arc::new(settings);
+        *self
+            .settings
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::clone(&settings);
+        Ok(settings)
+    }
+
+    /// Очистка истории: в группе — разговор с ботом, в личке — переписка пользователя.
+    pub async fn clear_history(
+        &self,
+        chat: i64,
+        group: bool,
+        user_id: i64,
+    ) -> anyhow::Result<usize> {
+        let (deleted, images) = if group {
+            self.db
+                .run(move |c| msgs::delete_group_conversation(c, chat))
+                .await?
+        } else {
+            self.db
+                .run(move |c| msgs::delete_chat_user(c, chat, user_id))
+                .await?
+        };
+        self.remove_images(images).await;
+        Ok(deleted)
+    }
+
     /// Главный цикл: long polling до `shutdown`.
     pub async fn run(self: Arc<Self>) -> anyhow::Result<()> {
         if let Err(e) = self.bot.delete_webhook().await {
@@ -268,8 +311,7 @@ impl Runtime {
                     backoff = Duration::from_secs(1);
                     for u in list {
                         offset = offset.max(u.update_id + 1);
-                        let rt = Arc::clone(&self);
-                        tokio::spawn(async move { rt.handle(u.kind).await });
+                        self.dispatch(u.kind);
                     }
                 }
                 Err(TgError::Api { code: 409, .. }) => {
@@ -297,6 +339,56 @@ impl Runtime {
         Ok(())
     }
 
+    /// Сообщения одного чата обрабатываются строго по порядку (иначе обращение к боту
+    /// могло обогнать болтовню секундой раньше, и модель её не видела); разные чаты —
+    /// параллельно. Остальные апдейты — сразу.
+    fn dispatch(self: &Arc<Self>, update: UpdateKind) {
+        let chat = match &update {
+            UpdateKind::Message(m) | UpdateKind::EditedMessage(m) => Some(m.chat.id),
+            _ => None,
+        };
+        let Some(chat) = chat else {
+            let rt = Arc::clone(self);
+            tokio::spawn(async move { rt.handle(update).await });
+            return;
+        };
+        let mut queues = self
+            .chat_queues
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Очередь чата есть — кладём туда; если её задача уже завершилась, создаём новую.
+        let update = match queues.get(&chat) {
+            Some(tx) => match tx.send(update) {
+                Ok(()) => return,
+                Err(tokio::sync::mpsc::error::SendError(u)) => u,
+            },
+            None => update,
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = tx.send(update);
+        queues.insert(chat, tx);
+        drop(queues);
+        let rt = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                match tokio::time::timeout(Duration::from_secs(600), rx.recv()).await {
+                    Ok(Some(u)) => Arc::clone(&rt).handle(u).await,
+                    Ok(None) => break,
+                    Err(_) => {
+                        let mut q = rt
+                            .chat_queues
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if rx.is_empty() {
+                            q.remove(&chat);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     async fn handle(self: Arc<Self>, update: UpdateKind) {
         let result = match update {
             UpdateKind::Message(m) => self.on_message(m).await,
@@ -312,14 +404,7 @@ impl Runtime {
                 }
                 Ok(())
             }
-            UpdateKind::CallbackQuery(q) => {
-                // Меню переписывается (см. docs/rust/TG_ADMIN_PANEL.md); пока честно отвечаем.
-                self.bot
-                    .answer_callback_query(&q.id, Some("Меню обновляется и скоро вернётся"), false)
-                    .await
-                    .map(|_| ())
-                    .map_err(Into::into)
-            }
+            UpdateKind::CallbackQuery(q) => crate::menu::on_callback(&self, q).await,
             UpdateKind::BusinessConnection(_)
             | UpdateKind::BusinessMessage(_)
             | UpdateKind::EditedBusinessMessage(_)
@@ -397,6 +482,12 @@ impl Runtime {
         }
         if let Some(cmd) = self.command_of(&m) {
             return self.on_command(&cmd, m).await;
+        }
+        if m.chat.kind == ChatType::Private
+            && m.text.is_some()
+            && crate::menu::consume_input(&self, &m).await?
+        {
+            return Ok(());
         }
         if self.paused.load(Ordering::Relaxed) {
             return Ok(());
@@ -803,7 +894,7 @@ impl Runtime {
             .then(|| cmd.split('@').next().unwrap_or("").to_owned())
     }
 
-    async fn on_command(&self, cmd: &str, m: Message) -> anyhow::Result<()> {
+    async fn on_command(self: &Arc<Self>, cmd: &str, m: Message) -> anyhow::Result<()> {
         let Some(from) = m.from.clone() else {
             return Ok(());
         };
@@ -834,26 +925,16 @@ impl Runtime {
                     .await?;
             }
             "/clear_history" => {
-                let chat = m.chat.id;
-                let (deleted, images) = if m.chat.kind.is_group() {
-                    if !admin && !self.is_chat_admin(chat, from.id).await {
-                        self.ephemeral(
-                            &m,
-                            "⛔ Очищать общую историю могут только администраторы группы.",
-                        )
-                        .await;
-                        return Ok(());
-                    }
-                    self.db
-                        .run(move |c| msgs::delete_group_conversation(c, chat))
-                        .await?
-                } else {
-                    let uid = user.id;
-                    self.db
-                        .run(move |c| msgs::delete_chat_user(c, chat, uid))
-                        .await?
-                };
-                self.remove_images(images).await;
+                let group = m.chat.kind.is_group();
+                if group && !admin && !self.is_chat_admin(m.chat.id, from.id).await {
+                    self.ephemeral(
+                        &m,
+                        "⛔ Очищать общую историю могут только администраторы группы.",
+                    )
+                    .await;
+                    return Ok(());
+                }
+                let deleted = self.clear_history(m.chat.id, group, user.id).await?;
                 let text = if m.chat.kind.is_group() {
                     format!(
                         "✅ Очищены обращения к боту и ответы в этой группе.\nУдалено сообщений: {deleted}."
@@ -898,10 +979,7 @@ impl Runtime {
                     }
                 }
             }
-            "/menu" => {
-                self.ephemeral(&m, "Меню обновляется и скоро вернётся в новом виде.")
-                    .await;
-            }
+            "/menu" => return crate::menu::open(self, &m).await,
             _ => {}
         }
         Ok(())

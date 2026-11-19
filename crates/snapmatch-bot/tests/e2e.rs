@@ -26,6 +26,10 @@ struct World {
 }
 
 async fn world(updates: Value) -> World {
+    world_with(updates, |_| {}).await
+}
+
+async fn world_with(updates: Value, tweak: impl FnOnce(&mut Settings)) -> World {
     let dir = tempfile::tempdir().unwrap();
     let data = DataDir::at(dir.path());
     let tg = MockServer::start().await;
@@ -40,6 +44,8 @@ async fn world(updates: Value) -> World {
         }],
         ..Settings::default()
     };
+    let mut settings = settings;
+    tweak(&mut settings);
     SettingsStore::open(data.clone())
         .unwrap()
         .save(&settings)
@@ -72,6 +78,20 @@ async fn world(updates: Value) -> World {
         .respond_with(ok(
             json!({"message_id": 500, "date": 0, "chat": {"id": 7, "type": "private"}}),
         ))
+        .mount(&tg)
+        .await;
+    for m in ["editMessageText$", "answerCallbackQuery$", "deleteMessage$"] {
+        Mock::given(path_regex(m))
+            .respond_with(ok(json!(true)))
+            .mount(&tg)
+            .await;
+    }
+    Mock::given(path_regex("getStickerSet$"))
+        .respond_with(ok(json!({"name": "Pack", "title": "Мой пак", "sticker_type": "custom_emoji", "stickers": [
+            {"file_id": "a", "type": "custom_emoji", "is_animated": true, "emoji": "📊", "custom_emoji_id": "111"},
+            {"file_id": "b", "type": "custom_emoji", "is_animated": true, "emoji": "⚙️", "custom_emoji_id": "222"},
+            {"file_id": "c", "type": "custom_emoji", "emoji": "🐱", "custom_emoji_id": "333"}
+        ]})))
         .mount(&tg)
         .await;
     Mock::given(path_regex("chat/completions$"))
@@ -245,4 +265,125 @@ async fn old_backlog_is_stored_silently() {
         .await
         .unwrap();
     assert_eq!(stored.len(), 1);
+}
+
+async fn calls(tg: &MockServer, method: &str) -> Vec<Value> {
+    tg.received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path().ends_with(method))
+        .map(|r| r.body_json().unwrap())
+        .collect()
+}
+
+fn text_msg(id: i64, from: i64, text: &str, entities: Value) -> Value {
+    json!({"message_id": id, "date": now(), "chat": {"id": from, "type": "private"}, "from": {"id": from, "is_bot": false, "first_name": "Ветка"}, "text": text, "entities": entities})
+}
+
+fn callback(id: &str, from: i64, data: &str, menu_message: i64) -> Value {
+    json!({"id": id, "from": {"id": from, "first_name": "Ветка"}, "data": data,
+        "message": {"message_id": menu_message, "date": now(), "chat": {"id": from, "type": "private"}}})
+}
+
+#[tokio::test]
+async fn admin_menu_pause_stops_answers() {
+    let cmd = json!([{"type": "bot_command", "offset": 0, "length": 5}]);
+    let w = world_with(
+        json!([
+            {"update_id": 1, "message": text_msg(1, 7, "/menu", cmd)},
+            {"update_id": 2, "callback_query": callback("c1", 7, "menu:server:pause", 500)},
+        ]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+
+    let menu = &calls(&w.tg, "/sendMessage").await[0];
+    assert_eq!(menu["parse_mode"], "HTML");
+    assert!(
+        menu["text"].as_str().unwrap().contains("Привет, Ветка!"),
+        "{}",
+        menu["text"]
+    );
+    let buttons: Vec<&str> = menu["reply_markup"]["inline_keyboard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r.as_array().unwrap())
+        .map(|b| b["text"].as_str().unwrap())
+        .collect();
+    // Тестовый Telegram отдаёт /menu и нажатие одной пачкой, нажатие может обработаться
+    // раньше открытия меню — тогда меню уже показывает «Продолжить».
+    assert!(buttons.contains(&"📊 Сводка"), "{buttons:?}");
+    assert!(
+        buttons
+            .iter()
+            .any(|b| b.contains("Пауза") || b.contains("Продолжить")),
+        "{buttons:?}"
+    );
+    assert!(rt.paused.load(std::sync::atomic::Ordering::Relaxed));
+    let edits = calls(&w.tg, "/editMessageText").await;
+    assert!(
+        edits
+            .iter()
+            .any(|e| e["text"].as_str().unwrap().contains("на паузе")),
+        "{edits:?}"
+    );
+}
+
+#[tokio::test]
+async fn regular_user_cannot_open_admin_sections() {
+    let w = world(
+        json!([{"update_id": 1, "callback_query": callback("c1", 8, "menu:models:open", 500)}]),
+    )
+    .await;
+    let tg = &w.tg;
+    run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    let answer = &calls(&w.tg, "/answerCallbackQuery").await[0];
+    assert_eq!(answer["text"], "Это только для администраторов.");
+    assert!(calls(&w.tg, "/editMessageText").await.is_empty());
+}
+
+#[tokio::test]
+async fn emoji_pack_link_sets_custom_icons() {
+    let w = world_with(
+        json!([
+            {"update_id": 1, "callback_query": callback("c1", 7, "menu:appearance:pack", 500)},
+        ]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    // Ссылка приходит отдельным сообщением.
+    let link =
+        serde_json::from_value(text_msg(2, 7, "https://t.me/addemoji/Pack", json!([]))).unwrap();
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &link)
+            .await
+            .unwrap()
+    );
+    let ids = rt.settings().telegram_menu.custom_emoji_ids.clone();
+    assert_eq!(ids.get("status"), Some(&json!("111")));
+    assert_eq!(
+        ids.get("settings"),
+        Some(&json!("222")),
+        "⚙️ совпал с ⚙ несмотря на U+FE0F"
+    );
+    let reply = calls(&w.tg, "/sendMessage").await.last().unwrap()["text"].clone();
+    assert!(
+        reply.as_str().unwrap().contains("поставил 2 эмодзи"),
+        "{reply}"
+    );
 }
