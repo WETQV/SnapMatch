@@ -4,6 +4,7 @@
   import { inApp } from "./api";
   import { THEMES, look, update } from "./appearance.svelte";
   import BotGroup from "./BotGroup.svelte";
+  import Switch from "./Switch.svelte";
   import { tip } from "./tooltip";
 
   let saveError = $state<string | null>(null);
@@ -29,13 +30,26 @@
   <section class="panel group" aria-labelledby="look-title">
     <h2 id="look-title">Оформление</h2>
 
-    <div class="row">
-      <span class="label" id="theme-label">Тема</span>
-      <div class="seg" role="group" aria-labelledby="theme-label" use:tip={"look.theme"}>
-        {#each THEMES as t (t.id)}
-          <button type="button" aria-pressed={look.theme === t.id} onclick={() => set({ theme: t.id })}>{t.name}</button>
-        {/each}
+    <!-- Короткие настройки — ячейками в одну строку (DESIGN.md). -->
+    <div class="row cells">
+      <div class="cell">
+        <span class="label" id="theme-label">Тема</span>
+        <div class="seg" role="group" aria-labelledby="theme-label" use:tip={"look.theme"}>
+          {#each THEMES as t (t.id)}
+            <button type="button" aria-pressed={look.theme === t.id} onclick={() => set({ theme: t.id })}>{t.name}</button>
+          {/each}
+        </div>
       </div>
+      <div class="cell" use:tip={"look.animations"}>
+        <span class="label" id="motion-label">Анимации</span>
+        <Switch checked={look.animations} labelledby="motion-label" on="Включены" off="Выключены" onchange={(v) => set({ animations: v })} />
+      </div>
+      {#if inApp}
+        <div class="cell" use:tip={"look.frameless"}>
+          <span class="label" id="frame-label">Рамка окна</span>
+          <Switch checked={look.frameless} labelledby="frame-label" on="Своя" off="Системная" onchange={(v) => set({ frameless: v })} />
+        </div>
+      {/if}
     </div>
 
     <div class="row">
@@ -74,34 +88,6 @@
       </div>
     </div>
 
-    <div class="row">
-      <span class="label" id="motion-label">Анимации</span>
-      <button
-        type="button"
-        class="switch"
-        role="switch"
-        aria-checked={look.animations}
-        aria-labelledby="motion-label"
-        onclick={() => set({ animations: !look.animations })}
-        use:tip={"look.animations"}
-      ><span class="track" aria-hidden="true"></span>{look.animations ? "Включены" : "Выключены"}</button>
-    </div>
-
-    {#if inApp}
-      <div class="row">
-        <span class="label" id="frame-label">Рамка окна</span>
-        <button
-          type="button"
-          class="switch"
-          role="switch"
-          aria-checked={look.frameless}
-          aria-labelledby="frame-label"
-          onclick={() => set({ frameless: !look.frameless })}
-          use:tip={"look.frameless"}
-        ><span class="track" aria-hidden="true"></span>{look.frameless ? "Своя" : "Системная"}</button>
-      </div>
-    {/if}
-
     {#if saveError}<p class="problem" role="alert">{saveError}</p>{/if}
   </section>
 </div>
@@ -112,6 +98,9 @@
   .group { display: grid; gap: 4px; }
   .group h2 { font-size: 17px; margin-bottom: 8px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .cells { gap: 12px 40px; }
+  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .cell .label { min-width: 0; }
   .label { min-width: 96px; font-size: 14px; }
   .problem { color: var(--error); }
 
@@ -142,12 +131,4 @@
   .custom-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
   .custom:focus-within .custom-swatch { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  .switch { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 0; font-size: 14px; color: var(--muted); min-height: 32px; }
-  .track { width: 34px; height: 20px; border-radius: 10px; background: var(--border); position: relative; transition: background-color .15s var(--ease); }
-  .track::after {
-    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
-    background: var(--surface); box-shadow: var(--shadow-knob); transition: transform .18s var(--ease);
-  }
-  .switch[aria-checked="true"] .track { background: var(--accent); }
-  .switch[aria-checked="true"] .track::after { transform: translateX(14px); }
 </style>
