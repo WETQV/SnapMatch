@@ -35,6 +35,8 @@ const BACKLOG_AGE_SECS: i64 = 20;
 const EPHEMERAL_TTL: Duration = Duration::from_secs(20);
 const WATCHDOG_AFTER: Duration = Duration::from_secs(600);
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+/// Через сколько снова пробовать кастомные эмодзи после отказа Telegram.
+pub const CUSTOM_EMOJI_RETRY: Duration = Duration::from_secs(30 * 60);
 
 // ── база ────────────────────────────────────────────────────────────────
 
@@ -133,8 +135,9 @@ pub struct Runtime {
     pub paused: AtomicBool,
     pub shutdown: CancellationToken,
     pub started_at: std::time::Instant,
-    /// Telegram отверг кастомные эмодзи (нет Premium) — меню показывает обычные.
-    pub custom_emoji_broken: AtomicBool,
+    /// Когда Telegram отверг кастомные эмодзи (у владельца нет Premium). Через
+    /// [`CUSTOM_EMOJI_RETRY`] меню снова пробует их — продлённый Premium подхватится сам.
+    custom_emoji_failed_at: Mutex<Option<std::time::Instant>>,
     pub menu: crate::menu::MenuState,
     chat_queues: Mutex<HashMap<i64, tokio::sync::mpsc::UnboundedSender<UpdateKind>>>,
 }
@@ -214,7 +217,7 @@ impl Runtime {
             paused: AtomicBool::new(false),
             shutdown: CancellationToken::new(),
             started_at: std::time::Instant::now(),
-            custom_emoji_broken: AtomicBool::new(false),
+            custom_emoji_failed_at: Mutex::new(None),
             menu: crate::menu::MenuState::default(),
             chat_queues: Mutex::new(HashMap::new()),
         }))
@@ -255,6 +258,24 @@ impl Runtime {
         self.engine.reset();
         self.scheduler.kick();
         Ok(ids)
+    }
+
+    /// Можно ли сейчас показывать кастомные эмодзи.
+    pub fn custom_emoji_allowed(&self) -> bool {
+        let failed = *self
+            .custom_emoji_failed_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        failed.is_none_or(|t| t.elapsed() >= CUSTOM_EMOJI_RETRY)
+    }
+
+    /// Telegram отверг кастомные эмодзи (`None` — снова пробовать сразу).
+    pub fn set_custom_emoji_failed(&self, failed: bool) {
+        *self
+            .custom_emoji_failed_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            failed.then(std::time::Instant::now);
     }
 
     /// Изменить и сохранить настройки (из меню). Модели не пересоздаются — для этого [`Self::reload`].

@@ -489,7 +489,7 @@ fn confirm_screen(t: &Theme, question: &str, yes: &str, back: &str) -> Screen {
 
 fn appearance_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
     let custom = c.settings.telegram_menu.custom_emoji_ids.len();
-    let broken = c.rt.custom_emoji_broken.load(Ordering::Relaxed);
+    let broken = !c.rt.custom_emoji_allowed();
     let mut lines = vec![
         format!("{} <b>Оформление</b>", t.icon("appearance")),
         String::new(),
@@ -504,7 +504,7 @@ fn appearance_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
         format!("Своих эмодзи: {custom} из {}", theme::SLOTS.len()),
     ];
     if broken {
-        lines.push(format!("{} Telegram сейчас не принимает кастомные эмодзи (нужен Premium у владельца бота) — показываю обычные.", t.icon("warning")));
+        lines.push(format!("{} Telegram сейчас не принимает кастомные эмодзи (нужен Premium у владельца бота) — показываю обычные и через полчаса попробую снова.", t.icon("warning")));
     }
     lines.push(String::new());
     lines.push("Чтобы поставить анимированные эмодзи, нажми «Загрузить пак» и пришли ссылку вида <code>t.me/addemoji/имя</code>. Я сам разложу эмодзи по местам.".into());
@@ -543,10 +543,7 @@ fn soon_screen(t: &Theme, section: &str) -> Screen {
 // ── показ ───────────────────────────────────────────────────────────────
 
 fn theme_for(rt: &Runtime, settings: &Settings) -> Theme {
-    Theme::from_settings(
-        &settings.telegram_menu,
-        !rt.custom_emoji_broken.load(Ordering::Relaxed),
-    )
+    Theme::from_settings(&settings.telegram_menu, rt.custom_emoji_allowed())
 }
 
 /// Показать экран: правкой меню или новым сообщением. Если Telegram отверг кастомные
@@ -587,7 +584,7 @@ async fn show(
     match attempt(&theme).await {
         Err(e) if theme.has_custom() => {
             tracing::warn!(error = %e, "кастомные эмодзи не приняты, показываю обычные");
-            c.rt.custom_emoji_broken.store(true, Ordering::Relaxed);
+            c.rt.set_custom_emoji_failed(true);
             attempt(&theme.plain()).await
         }
         other => other,
@@ -836,7 +833,7 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
         }
         ("appearance", "reset") => {
             rt.update_settings(|s| s.telegram_menu.custom_emoji_ids.clear())?;
-            rt.custom_emoji_broken.store(false, Ordering::Relaxed);
+            rt.set_custom_emoji_failed(false);
             let c = context(rt, &q.from, chat_kind).await?;
             show(&c, chat_id, edit, None, appearance_screen).await
         }
@@ -915,7 +912,7 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
                 .insert(slot, serde_json::Value::String(id));
         }
     })?;
-    rt.custom_emoji_broken.store(false, Ordering::Relaxed);
+    rt.set_custom_emoji_failed(false);
     rt.bot
         .send_message(&reply(format!(
             "Готово! Из пака «{}» поставил {count} эмодзи. Открой /menu, чтобы посмотреть.",
