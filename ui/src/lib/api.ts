@@ -238,6 +238,20 @@ export interface JournalView {
   warnings: number;
 }
 
+export interface AppSettings {
+  access: {
+    accept_bot_messages: boolean; mode: "all" | "off" | "allowlist" | "denylist";
+    allow_bot_ids: number[]; deny_bot_ids: number[];
+    apply_in_private: boolean; apply_in_groups: boolean; apply_in_secretary: boolean;
+  };
+  messages: {
+    format_markdown: boolean; format_html: boolean; stream_mode: boolean; chat_system_notifications: boolean;
+    rich_enabled: boolean; rich_fallback: boolean; history_summary_enabled: boolean; max_summaries_in_prompt: number;
+  };
+  menu: { enabled: boolean; allow_group_menu: boolean; colored_buttons_enabled: boolean; delete_menu_after_seconds: number; require_confirm: boolean; custom_emoji: number };
+  data: { data_dir: string; database: string; version: string };
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -296,6 +310,8 @@ export const api = {
   clearSecretaryHistory: (owner: number) => call<SecretaryOwnerView>("clear_secretary_history", { owner }),
   resolvePending: (owner: number, id: number, send: boolean) => call<SecretaryOwnerView>("resolve_pending", { owner, id, send }),
   journal: (all: boolean) => call<JournalView>("journal", { all }),
+  appSettings: () => call<AppSettings>("app_settings"),
+  setSetting: (key: string, value: unknown) => call<AppSettings>("set_setting", { key, value }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };

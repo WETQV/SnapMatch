@@ -10,6 +10,7 @@ mod mcp;
 mod models;
 mod prompt;
 mod secretary;
+mod settings_ui;
 mod voice;
 
 use std::sync::{Arc, Mutex};
@@ -424,7 +425,11 @@ fn journal(all: bool) -> JournalView {
             text: e.text,
         })
         .collect();
-    JournalView { entries, errors, warnings }
+    JournalView {
+        entries,
+        errors,
+        warnings,
+    }
 }
 
 fn main() {
@@ -433,7 +438,11 @@ fn main() {
         use tracing_subscriber::util::SubscriberInitExt as _;
         // Журнал в памяти для раздела «Журнал» (тот же, что у меню в Telegram).
         tracing_subscriber::registry()
-            .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_target(false))
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stderr)
+                    .with_target(false),
+            )
             .with(snapmatch_bot::journal::JournalLayer)
             .init();
     }
@@ -497,7 +506,9 @@ fn main() {
             secretary::close_secretary_sessions,
             secretary::clear_secretary_history,
             secretary::resolve_pending,
-            journal
+            journal,
+            settings_ui::app_settings,
+            settings_ui::set_setting
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).

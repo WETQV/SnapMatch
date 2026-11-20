@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Настройки. Пока здесь только оформление; остальные группы приедут со своими экранами.
+  // Настройки: Бот, Доступ, Сообщения, Меню в Telegram, Оформление, Данные.
   import { BRAND, PRESETS, applyAccent, isHex } from "./accent";
   import ColorPicker from "./ColorPicker.svelte";
   import { inApp } from "./api";
   import { THEMES, apply, look, update } from "./appearance.svelte";
   import BotGroup from "./BotGroup.svelte";
+  import SettingsGroups from "./SettingsGroups.svelte";
   import Switch from "./Switch.svelte";
   import { tip } from "./tooltip";
 
@@ -41,6 +42,7 @@
   <h1>Настройки</h1>
 
   <BotGroup />
+  <SettingsGroups part="main" />
 
   <section class="panel group" aria-labelledby="look-title">
     <h2 id="look-title">Оформление</h2>
@@ -123,6 +125,7 @@
 
     {#if saveError}<p class="problem" role="alert">{saveError}</p>{/if}
   </section>
+  <SettingsGroups part="data" />
 </div>
 
 <style>

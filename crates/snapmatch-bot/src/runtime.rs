@@ -1326,7 +1326,9 @@ impl Runtime {
             });
         }
         // Собеседнику секретаря служебные сообщения бота не показываются.
-        let watchdog = secretary.is_none().then(|| {
+        // «Модель всё ещё формирует ответ» — служебное уведомление (настройка chat_system_notifications).
+        let notify = self.settings().chat_system_notifications;
+        let watchdog = (secretary.is_none() && notify).then(|| {
             let rt = Arc::clone(&self);
             let msg = m.clone();
             tokio::spawn(async move {
@@ -1723,6 +1725,14 @@ impl queue::Handler<Request> for QueueHandler {
     }
 
     fn notice(&self, job: &Job<Request>, notice: QueueNotice) {
+        // Уведомления очереди — служебные: их можно выключить в настройках.
+        if !self.0.settings().chat_system_notifications && job.payload.secretary.is_none() {
+            tracing::debug!(
+                ?notice,
+                "уведомление очереди не отправлено: выключено в настройках"
+            );
+            return;
+        }
         // Собеседнику секретаря «модели заняты» не пишем (в 1.0.x — настройка, по умолчанию так же).
         if let Some(j) = &job.payload.secretary {
             let (rt, owner, chat) = (Arc::clone(&self.0), j.owner, job.payload.message.chat.id);

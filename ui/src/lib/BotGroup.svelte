@@ -2,6 +2,7 @@
   // Настройки → Бот: токен и администраторы.
   import { onMount } from "svelte";
   import { api, inApp, type BotSettings } from "./api";
+  import IdList from "./IdList.svelte";
   import { tip } from "./tooltip";
 
   let data = $state<BotSettings | null>(null);
@@ -15,7 +16,6 @@
   let saving = $state(false);
   let saved = $state<string | null>(null);
 
-  let newAdmin = $state("");
   let adminError = $state<string | null>(null);
 
   const msg = (e: unknown) => String(e instanceof Error ? e.message : e);
@@ -71,16 +71,6 @@
     }
   }
 
-  function addAdmin(event: SubmitEvent): void {
-    event.preventDefault();
-    const id = Number(newAdmin.trim());
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      adminError = "Нужен числовой Telegram ID, например 123456789.";
-      return;
-    }
-    newAdmin = "";
-    void setAdmins([...(data?.admins ?? []), id]);
-  }
 </script>
 
 <section class="panel group" aria-labelledby="bot-title">
@@ -132,23 +122,13 @@
 
     <div class="row">
       <span class="label" id="admins-label" use:tip={"bot.admins"}>Администраторы</span>
-      <ul class="chips" aria-labelledby="admins-label">
-        {#each data.admins as id (id)}
-          <li class="chip">
-            <span class="mono">{id}</span>
-            <button type="button" aria-label={`Убрать администратора ${id}`} onclick={() => setAdmins(data!.admins.filter((x) => x !== id))}>
-              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
-            </button>
-          </li>
-        {:else}
-          <li class="muted empty">Никого. Без администраторов меню /menu в Telegram доступно только пользователям с приоритетом 100 и выше.</li>
-        {/each}
-      </ul>
-      <form class="add" onsubmit={addAdmin}>
-        <label class="sr-only" for="admin-input">Telegram ID нового администратора</label>
-        <input id="admin-input" inputmode="numeric" placeholder="Telegram ID" bind:value={newAdmin} />
-        <button type="submit" class="btn small" disabled={!newAdmin.trim()}>Добавить</button>
-      </form>
+      <IdList
+        id="admins"
+        ids={data.admins}
+        labelledby="admins-label"
+        empty="Никого. Без администраторов меню /menu в Telegram доступно только пользователям с приоритетом 100 и выше."
+        onchange={(list) => setAdmins(list)}
+      />
       {#if adminError}<p class="note problem" role="alert">{adminError}</p>{/if}
     </div>
   {/if}
@@ -176,17 +156,4 @@
   .reveal { border: 0; background: none; color: var(--muted); font-size: 12px; padding: 6px 12px; }
   .reveal:hover { color: var(--text); }
 
-  .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 6px; background: var(--raised); }
-  .chip button { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); }
-  .chip button:hover { color: var(--error); background: var(--bg); }
-  .chip svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
-  .empty { font-size: 13px; }
-  .add { display: flex; gap: 8px; }
-  .add input {
-    width: 140px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-panel);
-    background: var(--bg); font-family: var(--font-mono); font-size: 13px; outline: none;
-  }
-  .add input:focus { border-color: var(--accent); }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
