@@ -5,6 +5,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod models;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -392,7 +394,12 @@ fn main() {
             bot_settings,
             check_token,
             save_token,
-            set_admins
+            set_admins,
+            models::models,
+            models::set_model_active,
+            models::set_strategy,
+            models::save_model,
+            models::delete_model
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).

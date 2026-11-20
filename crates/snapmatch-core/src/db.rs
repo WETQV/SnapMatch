@@ -415,6 +415,34 @@ pub fn add_token_usage(
     Ok(())
 }
 
+/// Итоги расхода токенов по модели (за последние [`TOKEN_USAGE_MAX_ROWS`] запросов).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct TokenTotals {
+    pub model_id: String,
+    pub requests: i64,
+    pub input: i64,
+    pub output: i64,
+    /// Первый учтённый запрос, UTC.
+    pub since: Option<String>,
+}
+
+pub fn token_totals(conn: &Connection) -> rusqlite::Result<Vec<TokenTotals>> {
+    let mut stmt = conn.prepare(
+        "SELECT COALESCE(model_id, ''), COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), MIN(created_at)
+         FROM token_usage GROUP BY 1 ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC",
+    )?;
+    stmt.query_map([], |r| {
+        Ok(TokenTotals {
+            model_id: r.get(0)?,
+            requests: r.get(1)?,
+            input: r.get(2)?,
+            output: r.get(3)?,
+            since: r.get(4)?,
+        })
+    })?
+    .collect()
+}
+
 /// Чем база отличается от схемы этой сборки. Ничего не меняет.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SchemaStatus {
@@ -485,6 +513,26 @@ mod tests {
         let second = migrate(&mut c).unwrap();
         assert_eq!((second.from_version, second.to_version), (1, 1));
         assert!(inspect(&c).unwrap().up_to_date());
+    }
+
+    #[test]
+    fn token_totals_by_model() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate(&mut c).unwrap();
+        add_token_usage(&c, "a", 10, 2).unwrap();
+        add_token_usage(&c, "a", 5, 1).unwrap();
+        add_token_usage(&c, "b", 1, 1).unwrap();
+        let t = token_totals(&c).unwrap();
+        assert_eq!(
+            (
+                t[0].model_id.as_str(),
+                t[0].requests,
+                t[0].input,
+                t[0].output
+            ),
+            ("a", 2, 15, 3)
+        );
+        assert_eq!(t.len(), 2);
     }
 
     #[test]

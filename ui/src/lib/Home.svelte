@@ -8,7 +8,7 @@
   import { fadeScroll } from "./fade";
   import { tip } from "./tooltip";
 
-  let { status, statusError, onOpenSettings }: { status: Status | null; statusError: string | null; onOpenSettings: () => void } = $props();
+  let { status, statusError, onOpen }: { status: Status | null; statusError: string | null; onOpen: (section: "models" | "settings") => void } = $props();
 
   const LABEL = { running: "Бот работает", starting: "Запускается", stopping: "Останавливается", stopped: "Бот остановлен" };
 
@@ -114,7 +114,7 @@
         {botState === "running" ? "Остановить бота" : botState === "stopped" ? "Запустить бота" : LABEL[botState]}
       </button>
       {#if botState === "stopped" && status && !status.token_set}
-        <button type="button" class="btn primary" onclick={onOpenSettings}>Указать токен</button>
+        <button type="button" class="btn primary" onclick={() => onOpen("settings")}>Указать токен</button>
       {/if}
     </div>
     {#if actionError}<p class="problem" role="alert">{actionError}</p>{/if}
@@ -134,9 +134,13 @@
             {/if}
           </dd>
         </div>
-        <div use:tip={"home.models"}>
+        <div>
           <dt>Моделей</dt>
-          <dd><Count value={status.models_active} /> <span class="unit">из {status.models_total}</span></dd>
+          <dd>
+            <button type="button" class="link" onclick={() => onOpen("models")} use:tip={"home.models"}>
+              <Count value={status.models_active} /> <span class="unit">из {status.models_total}</span>
+            </button>
+          </dd>
         </div>
         <div use:tip={"home.tokens"}>
           <dt>Токенов за сеанс</dt>
@@ -193,6 +197,12 @@
   .facts dt { font-size: 13px; color: var(--muted); }
   .facts dd { margin: 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .unit { font-size: 14px; color: var(--muted); font-weight: 400; }
+  .link {
+    border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left;
+    text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px;
+    transition: text-decoration-color .15s var(--ease);
+  }
+  .link:hover { text-decoration-color: var(--accent); }
 
   .answers { display: grid; gap: 12px; grid-template-rows: auto minmax(0, 1fr); align-content: start; }
   .answers h2 { font-size: 17px; }

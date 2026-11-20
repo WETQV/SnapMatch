@@ -49,6 +49,41 @@ export interface BotSettings {
   running: boolean;
 }
 
+export type ApiType = "openai" | "anthropic";
+export type ReasoningMode = "default" | "auto" | "off" | "minimal" | "low" | "medium" | "high";
+export type ReasoningProvider = "auto" | "openrouter" | "openai_compatible" | "anthropic_adaptive" | "anthropic_budget";
+
+export interface Usage { requests: number; input: number; output: number; since: string | null }
+
+export interface ModelView {
+  id: string;
+  base_url: string;
+  api_type: ApiType;
+  key_masked: string | null;
+  active: boolean;
+  weight: number;
+  supports_vision: boolean;
+  max_concurrent_requests: number;
+  context_window_size: number;
+  reasoning_mode: ReasoningMode;
+  reasoning_provider: ReasoningProvider;
+  reasoning_budget_tokens: number;
+  reasoning_hide_internal: boolean;
+  disable_sampling_for_reasoning: boolean;
+  live: { active: number; requests: number; errors: number } | null;
+  usage: Usage;
+}
+
+export interface ModelsView {
+  strategy: string;
+  running: boolean;
+  models: ModelView[];
+  removed_usage: [string, Usage][];
+}
+
+/** Из формы; api_key: null — оставить прежний. */
+export type ModelInput = Omit<ModelView, "key_masked" | "live" | "usage"> & { api_key: string | null };
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -70,6 +105,11 @@ export const api = {
   checkToken: (token: string) => call<string>("check_token", { token }),
   saveToken: (token: string) => call<BotSettings>("save_token", { token }),
   setAdmins: (admins: number[]) => call<BotSettings>("set_admins", { admins }),
+  models: () => call<ModelsView>("models"),
+  setModelActive: (id: string, active: boolean) => call<ModelsView>("set_model_active", { id, active }),
+  setStrategy: (strategy: string) => call<ModelsView>("set_strategy", { strategy }),
+  saveModel: (original: string | null, model: ModelInput) => call<ModelsView>("save_model", { original, model }),
+  deleteModel: (id: string) => call<ModelsView>("delete_model", { id }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };
