@@ -15,8 +15,9 @@
   import Secretaries from "./lib/Secretaries.svelte";
   import Journal from "./lib/Journal.svelte";
   import Settings from "./lib/Settings.svelte";
+  import Help from "./lib/Help.svelte";
 
-  type Section = "home" | "chats" | "models" | "prompt" | "voice" | "mcp" | "secretaries" | "journal" | "settings";
+  type Section = "home" | "chats" | "models" | "prompt" | "voice" | "mcp" | "secretaries" | "journal" | "settings" | "help";
   const SECTIONS: { id: Section; name: string }[] = [
     { id: "home", name: "Главная" },
     { id: "chats", name: "Чаты" },
@@ -28,6 +29,15 @@
     { id: "journal", name: "Журнал" },
     { id: "settings", name: "Настройки" },
   ];
+  /** На телефоне внизу только эти; остальные и «Справка» — в «Ещё». */
+  const MAIN: Section[] = ["home", "chats", "models", "settings"];
+  const MORE: { id: Section; name: string }[] = [
+    ...SECTIONS.filter((s) => !MAIN.includes(s.id)),
+    { id: "help", name: "Справка" },
+  ];
+
+  let narrow = $state(false);
+  let moreOpen = $state(false);
 
   let section = $state<Section>("home");
   let direction = $state(1);
@@ -35,20 +45,38 @@
   let statusError = $state<string | null>(null);
 
   function go(next: Section): void {
+    moreOpen = false;
     if (next === section) return;
     direction = SECTIONS.findIndex((s) => s.id === next) > SECTIONS.findIndex((s) => s.id === section) ? 1 : -1;
     section = next;
   }
 
   onMount(() => {
+    const mq = matchMedia("(max-width: 760px)");
+    const sync = () => {
+      narrow = mq.matches;
+      if (!narrow && section === "help") section = "home";
+    };
+    sync();
+    mq.addEventListener("change", sync);
     let unlisten: (() => void) | undefined;
     api.status().then((s) => (status = s), (e) => (statusError = String(e instanceof Error ? e.message : e)));
     void api.onStatus((s) => {
       status = s;
       statusError = null;
     }).then((u) => (unlisten = u));
-    return () => unlisten?.();
+    return () => {
+      unlisten?.();
+      mq.removeEventListener("change", sync);
+    };
   });
+
+  const inMore = $derived(MORE.some((m) => m.id === section));
+
+  /** Открытое «Ещё» сразу принимает фокус клавиатуры. */
+  function focusFirst(node: HTMLElement) {
+    node.querySelector<HTMLElement>("button")?.focus();
+  }
 
   const d = (ms: number) => (motionOn() ? ms : 0);
 </script>
@@ -59,13 +87,28 @@
   <nav class="nav" aria-label="Разделы">
     {#if !(inApp && look.frameless)}<div class="wordmark" aria-label="SnapMatch">Snap<span>Match</span></div>{/if}
     <ul>
-      {#each SECTIONS as s (s.id)}
+      {#each narrow ? SECTIONS.filter((s) => MAIN.includes(s.id)) : SECTIONS as s (s.id)}
         <li>
           <button type="button" aria-current={section === s.id ? "page" : undefined} onclick={() => go(s.id)}>{s.name}</button>
         </li>
       {/each}
+      {#if narrow}
+        <li>
+          <button type="button" aria-expanded={moreOpen} aria-current={inMore ? "page" : undefined} onclick={() => (moreOpen = !moreOpen)}>Ещё</button>
+        </li>
+      {/if}
     </ul>
   </nav>
+
+  {#if narrow && moreOpen}
+    <!-- Подложка закрывает «Ещё» касанием мимо; с клавиатуры — Esc. -->
+    <div class="scrim" role="presentation" onclick={() => (moreOpen = false)} transition:fade={{ duration: d(120) }}></div>
+    <div class="more" use:focusFirst role="dialog" aria-label="Ещё разделы" tabindex="-1" onkeydown={(e) => e.key === "Escape" && (moreOpen = false)} transition:fly={{ y: 16, duration: d(180) }}>
+      {#each MORE as m (m.id)}
+        <button type="button" aria-current={section === m.id ? "page" : undefined} onclick={() => go(m.id)}>{m.name}</button>
+      {/each}
+    </div>
+  {/if}
 
   <main class="content" use:fadeScroll>
     {#key section}
@@ -86,6 +129,8 @@
           <Secretaries />
         {:else if section === "journal"}
           <Journal />
+        {:else if section === "help"}
+          <Help />
         {:else}
           <Settings />
         {/if}
@@ -126,4 +171,15 @@
     .nav button { text-align: center; }
     .content { grid-row: 1; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); }
   }
+  .scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); }
+  .more {
+    position: fixed; z-index: 31; left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 8px; outline: none;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
+    border-radius: var(--r-bubble) var(--r-bubble) var(--r-tail) var(--r-bubble);
+  }
+  .more button {
+    min-height: 48px; border: 0; border-radius: var(--r-panel); background: none; color: var(--text); font-size: 15px; text-align: left; padding: 8px 14px;
+  }
+  .more button:hover, .more button[aria-current="page"] { background: var(--raised); }
 </style>
