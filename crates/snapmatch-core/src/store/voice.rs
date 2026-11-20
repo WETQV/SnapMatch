@@ -8,7 +8,7 @@ use super::text_col;
 pub const MAX_ROWS: i64 = 2000;
 const MAX_TEXT: usize = 4000;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Transcription {
     pub chat_id: Option<i64>,
     pub chat_type: Option<String>,
@@ -88,7 +88,7 @@ pub fn clear(c: &Connection) -> rusqlite::Result<usize> {
     c.execute("DELETE FROM voice_transcriptions", [])
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Stats {
     pub total: i64,
     pub ok: i64,

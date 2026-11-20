@@ -8,6 +8,7 @@
 mod chats;
 mod models;
 mod prompt;
+mod voice;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -251,6 +252,21 @@ fn set_appearance(handle: AppHandle, app: State<'_, App>, value: Appearance) -> 
     store.save(&s).map_err(|e| e.to_string())
 }
 
+/// Ключ API для показа: `sk-…abcd`, короткий — `••••`.
+pub(crate) fn mask_secret(key: &str) -> Option<String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let n = key.chars().count();
+    if n <= 8 {
+        return Some("••••".into());
+    }
+    let head: String = key.chars().take(3).collect();
+    let tail: String = key.chars().skip(n - 4).collect();
+    Some(format!("{head}…{tail}"))
+}
+
 // ── настройки бота: токен и администраторы ──────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -414,7 +430,10 @@ fn main() {
             prompt::save_template,
             prompt::delete_template,
             prompt::set_param,
-            prompt::set_placeholder_default
+            prompt::set_placeholder_default,
+            voice::voice,
+            voice::set_voice,
+            voice::clear_transcriptions
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).

@@ -7,7 +7,7 @@ use snapmatch_core::settings::{
 };
 use tauri::State;
 
-use super::{App, Bot, lock, read_settings};
+use super::{App, Bot, lock, mask_secret as mask_key, read_settings};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Live {
@@ -73,20 +73,6 @@ pub struct ModelInput {
     reasoning_budget_tokens: u32,
     reasoning_hide_internal: bool,
     disable_sampling_for_reasoning: bool,
-}
-
-fn mask_key(key: &str) -> Option<String> {
-    let key = key.trim();
-    if key.is_empty() {
-        return None;
-    }
-    let n = key.chars().count();
-    if n <= 8 {
-        return Some("••••".into());
-    }
-    let head: String = key.chars().take(3).collect();
-    let tail: String = key.chars().skip(n - 4).collect();
-    Some(format!("{head}…{tail}"))
 }
 
 fn usage_map(app: &App) -> Vec<snapmatch_core::db::TokenTotals> {

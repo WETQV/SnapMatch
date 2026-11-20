@@ -3589,6 +3589,7 @@ dependencies = [
  "snapmatch-core",
  "snapmatch-llm",
  "snapmatch-telegram",
+ "snapmatch-voice",
  "tauri",
  "tauri-build",
  "tokio",

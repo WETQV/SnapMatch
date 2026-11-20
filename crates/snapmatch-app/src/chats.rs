@@ -9,7 +9,7 @@ use tauri::State;
 use super::{App, Bot, edit_settings, lock, read_settings};
 
 /// Выполнить работу с базой: через соединение работающего бота или своё.
-async fn with_db<R: Send + 'static>(
+pub(crate) async fn with_db<R: Send + 'static>(
     app: &App,
     f: impl FnOnce(&mut Connection) -> rusqlite::Result<R> + Send + 'static,
 ) -> Result<R, String> {

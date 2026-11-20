@@ -137,6 +137,37 @@ export interface PromptView {
   params: PromptParam[];
 }
 
+export interface Transcription {
+  chat_id: number | null;
+  chat_type: string | null;
+  author_telegram_id: number | null;
+  author_username: string | null;
+  media_type: string;
+  engine: string | null;
+  duration_sec: number | null;
+  status: "ok" | "empty" | "error" | string;
+  text: string;
+  error: string;
+  created_at: string | null;
+}
+
+export interface VoiceView {
+  enabled: boolean;
+  engine: string;
+  annotate: boolean;
+  ready: { Ok: string } | { Err: string };
+  key_masked: string | null;
+  custom_base_url: string;
+  model: string;
+  max_upload_mb: number;
+  stats: { total: number; ok: number; empty: number; error: number; voice: number; video_note: number; duration_sec: number; engines: [string, number][]; since: string | null };
+  recent: Transcription[];
+}
+
+export interface VoicePatch {
+  enabled?: boolean; engine?: string; annotate?: boolean; key?: string; base_url?: string; model?: string; max_upload_mb?: number;
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -176,6 +207,9 @@ export const api = {
   deleteTemplate: (name: string) => call<PromptView>("delete_template", { name }),
   setParam: (key: string, value: number) => call<PromptView>("set_param", { key, value }),
   setPlaceholderDefault: (key: "model_name" | "user_name", value: string) => call<PromptView>("set_placeholder_default", { key, value }),
+  voice: () => call<VoiceView>("voice"),
+  setVoice: (patch: VoicePatch) => call<VoiceView>("set_voice", { patch }),
+  clearTranscriptions: () => call<VoiceView>("clear_transcriptions"),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };
