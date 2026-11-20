@@ -9,6 +9,7 @@ mod chats;
 mod mcp;
 mod models;
 mod prompt;
+mod secretary;
 mod voice;
 
 use std::sync::{Arc, Mutex};
@@ -444,7 +445,15 @@ fn main() {
             mcp::delete_server,
             mcp::connect_server,
             mcp::stop_server,
-            mcp::set_tool_confirm
+            mcp::set_tool_confirm,
+            secretary::secretaries,
+            secretary::secretary,
+            secretary::add_secretary,
+            secretary::save_secretary,
+            secretary::delete_secretary,
+            secretary::close_secretary_sessions,
+            secretary::clear_secretary_history,
+            secretary::resolve_pending
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).

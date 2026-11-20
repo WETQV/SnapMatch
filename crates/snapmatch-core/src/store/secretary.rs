@@ -95,7 +95,7 @@ impl OwnerBehavior {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Profile {
     pub owner_telegram_id: i64,
     pub business_connection_id: Option<String>,
@@ -416,7 +416,7 @@ pub fn resolve(c: &Connection, p: &Profile, chat_id: i64) -> rusqlite::Result<Ch
 
 // ── сессии ──────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Session {
     pub id: i64,
     pub chat_id: i64,
@@ -545,7 +545,7 @@ pub fn add_event(
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Event {
     pub owner: Option<i64>,
     pub chat_id: Option<i64>,
@@ -576,7 +576,7 @@ pub fn events(c: &Connection, owner: Option<i64>, limit: usize) -> rusqlite::Res
 
 // ── черновики на подтверждение ──────────────────────────────────────────
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Pending {
     pub id: i64,
     pub owner: i64,
@@ -629,6 +629,30 @@ pub fn pending(c: &Connection, id: i64) -> rusqlite::Result<Option<Pending>> {
         },
     )
     .optional()
+}
+
+/// Черновики владельца, ждущие решения (новые первыми).
+pub fn pending_list(c: &Connection, owner: i64, limit: usize) -> rusqlite::Result<Vec<Pending>> {
+    let mut stmt = c.prepare(
+        "SELECT id, owner_telegram_id, business_connection_id, chat_id, session_id, reply_to_message_id, response_text, status
+         FROM secretary_pending_responses WHERE owner_telegram_id = ?1 AND status = 'pending' ORDER BY id DESC LIMIT ?2",
+    )?;
+    stmt.query_map(
+        params![owner, i64::try_from(limit).unwrap_or(i64::MAX)],
+        |r| {
+            Ok(Pending {
+                id: r.get(0)?,
+                owner: r.get(1)?,
+                business_connection_id: r.get(2)?,
+                chat_id: r.get(3)?,
+                session_id: r.get(4)?,
+                reply_to_message_id: r.get(5)?,
+                text: r.get(6)?,
+                status: text_col(r, "status")?.unwrap_or_default(),
+            })
+        },
+    )?
+    .collect()
 }
 
 /// Сменить статус, только если он сейчас `expected` (атомарно: двойное нажатие не отправит дважды).

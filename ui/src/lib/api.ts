@@ -203,6 +203,35 @@ export interface McpServerInput {
   admin: boolean; private: boolean; group: boolean; secretary: boolean; description: string;
 }
 
+export interface SecretaryProfile {
+  owner_telegram_id: number;
+  business_connection_id: string | null;
+  owner_display_name: string | null;
+  enabled: boolean;
+  response_mode: "off" | "draft" | "confirm" | "auto" | string;
+  system_prompt: string;
+  save_history: boolean;
+  ignore_bot_messages: boolean;
+  media_stt_enabled: boolean;
+  media_images_enabled: boolean;
+  allowed_chats: string;
+  blocked_chats: string;
+  default_delay_seconds: number;
+  burst_window_seconds: number;
+  max_batch_messages: number;
+  default_session_ttl_seconds: number;
+  close_after_reply: boolean;
+  owner_message_behavior: string;
+  turn_based_replies: boolean;
+  last_activity: string | null;
+}
+export interface SecretaryOwnerView {
+  profile: SecretaryProfile;
+  sessions: { id: number; chat_id: number; counterparty_id: number | null; created_at: number; updated_at: number; expires_at: number | null }[];
+  pending: { id: number; chat_id: number; text: string; status: string }[];
+  events: { owner: number | null; chat_id: number | null; status: string; details: string; created_at: string | null }[];
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -252,6 +281,14 @@ export const api = {
   connectServer: (index: number) => call<McpView>("connect_server", { index }),
   stopServer: (index: number) => call<McpView>("stop_server", { index }),
   setToolConfirm: (index: number, tool: string, confirm: boolean) => call<McpView>("set_tool_confirm", { index, tool, confirm }),
+  secretaries: () => call<{ owners: SecretaryProfile[]; running: boolean }>("secretaries"),
+  secretary: (owner: number) => call<SecretaryOwnerView>("secretary", { owner }),
+  addSecretary: (owner: number) => call<{ owners: SecretaryProfile[]; running: boolean }>("add_secretary", { owner }),
+  saveSecretary: (profile: SecretaryProfile) => call<SecretaryOwnerView>("save_secretary", { profile }),
+  deleteSecretary: (owner: number) => call<{ owners: SecretaryProfile[]; running: boolean }>("delete_secretary", { owner }),
+  closeSecretarySessions: (owner: number) => call<SecretaryOwnerView>("close_secretary_sessions", { owner }),
+  clearSecretaryHistory: (owner: number) => call<SecretaryOwnerView>("clear_secretary_history", { owner }),
+  resolvePending: (owner: number, id: number, send: boolean) => call<SecretaryOwnerView>("resolve_pending", { owner, id, send }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };
