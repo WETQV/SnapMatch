@@ -1,8 +1,9 @@
 <script lang="ts">
   // Настройки. Пока здесь только оформление; остальные группы приедут со своими экранами.
-  import { BRAND, PRESETS, isHex } from "./accent";
+  import { BRAND, PRESETS, applyAccent, isHex } from "./accent";
+  import ColorPicker from "./ColorPicker.svelte";
   import { inApp } from "./api";
-  import { THEMES, look, update } from "./appearance.svelte";
+  import { THEMES, apply, look, update } from "./appearance.svelte";
   import BotGroup from "./BotGroup.svelte";
   import Switch from "./Switch.svelte";
   import { tip } from "./tooltip";
@@ -15,6 +16,20 @@
 
   async function set(patch: Parameters<typeof update>[0]): Promise<void> {
     saveError = await update(patch);
+  }
+
+  let picking = $state(false);
+
+  /** Щелчок мимо панели выбора цвета — как «Отмена». */
+  function outside(node: HTMLElement) {
+    const handler = (e: PointerEvent) => {
+      if (picking && !node.contains(e.target as Node)) {
+        picking = false;
+        apply();
+      }
+    };
+    document.addEventListener("pointerdown", handler, true);
+    return { destroy: () => document.removeEventListener("pointerdown", handler, true) };
   }
 
   function pickPreset(hex: string): void {
@@ -72,19 +87,37 @@
             onclick={() => pickPreset(p.hex)}
           ></button>
         {/each}
-        <label class="custom" for="custom-accent">
-          <span class="custom-swatch" data-active={look.accent !== "system" && custom !== null} style:--c={custom ?? "transparent"}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
-            <input
-              type="color"
-              id="custom-accent"
-              value={custom ?? BRAND}
-              aria-label="Свой цвет акцента"
-              oninput={(e) => set({ accent: (e.currentTarget as HTMLInputElement).value })}
-            />
-          </span>
-          Свой
-        </label>
+        <div class="custom-wrap" use:outside>
+          <button
+            type="button"
+            class="custom"
+            aria-haspopup="dialog"
+            aria-expanded={picking}
+            aria-label="Свой цвет акцента"
+            onclick={() => (picking = !picking)}
+          >
+            <span class="custom-swatch" data-active={look.accent !== "system" && custom !== null} style:--c={custom ?? "transparent"}>
+              <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            </span>
+            Свой
+          </button>
+          {#if picking}
+            <div class="picker-pop">
+              <ColorPicker
+                value={custom ?? current}
+                onpreview={(hex) => applyAccent(hex)}
+                oncommit={(hex) => {
+                  picking = false;
+                  void set({ accent: hex });
+                }}
+                oncancel={() => {
+                  picking = false;
+                  apply();
+                }}
+              />
+            </div>
+          {/if}
+        </div>
       </div>
     </div>
 
@@ -118,7 +151,7 @@
   .swatch:hover { transform: scale(1.08); }
   .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
 
-  .custom { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .custom { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--muted); }
   .custom-swatch {
     position: relative; width: 28px; height: 28px; border-radius: 50%;
     border: 1.5px dashed var(--muted); display: grid; place-items: center; color: var(--muted);
@@ -128,7 +161,9 @@
   .custom-swatch svg { width: 14px; height: 14px; }
   .custom-swatch[data-active="true"] { background: var(--c); border: 2px solid var(--surface); box-shadow: 0 0 0 2px var(--text); }
   .custom-swatch[data-active="true"] svg { display: none; }
-  .custom-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
-  .custom:focus-within .custom-swatch { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .custom:focus-visible { outline: none; }
+  .custom:focus-visible .custom-swatch { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .custom-wrap { position: relative; }
+  .picker-pop { position: absolute; left: 0; top: calc(100% + 8px); z-index: 45; }
 
 </style>
