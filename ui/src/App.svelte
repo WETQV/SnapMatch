@@ -57,7 +57,7 @@
     {#key section}
       <div class="page" in:fly={{ x: 8 * direction, duration: d(180), delay: d(60) }} out:fade={{ duration: d(60) }}>
         {#if section === "home"}
-          <Home {status} {statusError} />
+          <Home {status} {statusError} onOpenSettings={() => go("settings")} />
         {:else}
           <Settings />
         {/if}

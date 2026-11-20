@@ -247,6 +247,124 @@ fn set_appearance(handle: AppHandle, app: State<'_, App>, value: Appearance) -> 
     store.save(&s).map_err(|e| e.to_string())
 }
 
+// ── настройки бота: токен и администраторы ──────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct BotSettings {
+    /// `123456789:…wxyz` или `None`, если токена нет.
+    token_masked: Option<String>,
+    admins: Vec<i64>,
+    /// Бот работает: новый токен заработает после перезапуска.
+    running: bool,
+}
+
+/// Номер бота виден целиком (он публичный), от секрета — только последние 4 символа.
+fn mask_token(token: &str) -> Option<String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return None;
+    }
+    let n = token.chars().count();
+    let tail: String = token.chars().skip(n.saturating_sub(4)).collect();
+    Some(match token.split_once(':') {
+        Some((id, _)) => format!("{id}:…{tail}"),
+        None => format!("…{tail}"),
+    })
+}
+
+/// Формат токена BotFather: `<число>:<секрет из A-Z a-z 0-9 _ ->`.
+fn check_format(token: &str) -> Result<(), String> {
+    let Some((id, secret)) = token.split_once(':') else {
+        return Err("Токен выглядит как 123456789:AAE…, в нём должно быть двоеточие.".into());
+    };
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("До двоеточия в токене должен быть номер бота (только цифры).".into());
+    }
+    if secret.len() < 30
+        || !secret
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("После двоеточия не хватает символов или есть лишние. Скопируй токен из @BotFather целиком.".into());
+    }
+    Ok(())
+}
+
+fn bot_settings_of(app: &App) -> BotSettings {
+    let s = read_settings(&app.dir).unwrap_or_default();
+    BotSettings {
+        token_masked: mask_token(s.telegram_token.expose()),
+        admins: s.admin_telegram_ids.clone(),
+        running: matches!(&*lock(app), Bot::Running(_)),
+    }
+}
+
+#[tauri::command]
+fn bot_settings(app: State<'_, App>) -> BotSettings {
+    bot_settings_of(&app)
+}
+
+/// Спросить у Telegram, чей это токен. Ответ: `@имя` бота.
+#[tauri::command]
+async fn check_token(token: String) -> Result<String, String> {
+    let token = token.trim().to_owned();
+    check_format(&token)?;
+    let http = snapmatch_llm::client::http_client().map_err(|e| e.to_string())?;
+    let bot = snapmatch_telegram::Bot::new(http, snapmatch_core::secret::Secret::new(token));
+    match bot.get_me().await {
+        Ok(me) => Ok(me
+            .username
+            .clone()
+            .map_or_else(|| me.full_name(), |u| format!("@{u}"))),
+        Err(e) => {
+            let text = e.to_string();
+            Err(if text.contains("401") || text.contains("Unauthorized") {
+                "Telegram не узнал этот токен. Проверь, что он скопирован целиком и бот не удалён."
+                    .into()
+            } else {
+                format!("Не удалось связаться с Telegram: {text}")
+            })
+        }
+    }
+}
+
+fn edit_settings(app: &App, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let store = SettingsStore::open(app.dir.clone()).map_err(|e| e.to_string())?;
+    let (mut s, _) = store.load().map_err(|e| e.to_string())?;
+    f(&mut s);
+    store.save(&s).map_err(|e| e.to_string())?;
+    // Работающий бот перечитывает настройки (кроме токена: он нужен при запуске).
+    if let Bot::Running(rt) = &*lock(app)
+        && let Err(e) = rt.refresh_settings()
+    {
+        tracing::warn!(error = %e, "бот не перечитал настройки");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn save_token(app: State<'_, App>, token: String) -> Result<BotSettings, String> {
+    let token = token.trim().to_owned();
+    check_format(&token)?;
+    edit_settings(&app, |s| {
+        s.telegram_token = snapmatch_core::secret::Secret::new(token)
+    })?;
+    tracing::info!("токен бота изменён в окне");
+    Ok(bot_settings_of(&app))
+}
+
+#[tauri::command]
+fn set_admins(app: State<'_, App>, admins: Vec<i64>) -> Result<BotSettings, String> {
+    let mut list: Vec<i64> = Vec::new();
+    for id in admins.into_iter().filter(|id| *id > 0) {
+        if !list.contains(&id) {
+            list.push(id);
+        }
+    }
+    edit_settings(&app, |s| s.admin_telegram_ids = list)?;
+    Ok(bot_settings_of(&app))
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -270,7 +388,11 @@ fn main() {
             stop_bot,
             recent_answers,
             appearance,
-            set_appearance
+            set_appearance,
+            bot_settings,
+            check_token,
+            save_token,
+            set_admins
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).
@@ -306,5 +428,21 @@ fn main() {
     if let Err(e) = result {
         tracing::error!(error = %e, "окно не запустилось");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_mask_and_format() {
+        let t = "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-4Y";
+        assert_eq!(mask_token(t).as_deref(), Some("123456789:…K-4Y"));
+        assert!(check_format(t).is_ok());
+        assert!(check_format("123:short").is_err());
+        assert!(check_format("abc:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-4Y").is_err());
+        assert!(check_format("AAEhBOweik6ad9r").is_err());
+        assert_eq!(mask_token("  "), None);
     }
 }

@@ -3586,6 +3586,8 @@ dependencies = [
  "serde_json",
  "snapmatch-bot",
  "snapmatch-core",
+ "snapmatch-llm",
+ "snapmatch-telegram",
  "tauri",
  "tauri-build",
  "tokio",

@@ -42,6 +42,13 @@ export interface Appearance {
   frameless: boolean;
 }
 
+export interface BotSettings {
+  /** «123456789:…wxyz» или null, если токена нет */
+  token_masked: string | null;
+  admins: number[];
+  running: boolean;
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -59,6 +66,10 @@ export const api = {
   recentAnswers: (limit = 20) => call<Exchange[]>("recent_answers", { limit }),
   appearance: () => call<Appearance>("appearance"),
   setAppearance: (value: Appearance) => call<void>("set_appearance", { value }),
+  botSettings: () => call<BotSettings>("bot_settings"),
+  checkToken: (token: string) => call<string>("check_token", { token }),
+  saveToken: (token: string) => call<BotSettings>("save_token", { token }),
+  setAdmins: (admins: number[]) => call<BotSettings>("set_admins", { admins }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };

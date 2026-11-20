@@ -8,7 +8,7 @@
   import { fadeScroll } from "./fade";
   import { tip } from "./tooltip";
 
-  let { status, statusError }: { status: Status | null; statusError: string | null } = $props();
+  let { status, statusError, onOpenSettings }: { status: Status | null; statusError: string | null; onOpenSettings: () => void } = $props();
 
   const LABEL = { running: "Бот работает", starting: "Запускается", stopping: "Останавливается", stopped: "Бот остановлен" };
 
@@ -99,20 +99,23 @@
     {:else if botState === "stopped" && status?.error}
       <p class="problem">{status.error}</p>
     {:else if botState === "stopped" && status && !status.token_set}
-      <p class="muted">Токен бота не задан. Экран для него появится в настройках следующим шагом, пока его можно вписать в config.json.</p>
+      <p class="muted">Токен бота не задан. Без него бот не подключится к Telegram.</p>
     {/if}
 
     <div class="actions">
       <button
         type="button"
         class="btn"
-        class:primary={botState !== "running"}
+        class:primary={botState !== "running" && !(status && !status.token_set)}
         disabled={busy || !status || (botState === "stopped" && !status.token_set)}
         onclick={toggle}
         use:tip={"home.toggle"}
       >
         {botState === "running" ? "Остановить бота" : botState === "stopped" ? "Запустить бота" : LABEL[botState]}
       </button>
+      {#if botState === "stopped" && status && !status.token_set}
+        <button type="button" class="btn primary" onclick={onOpenSettings}>Указать токен</button>
+      {/if}
     </div>
     {#if actionError}<p class="problem" role="alert">{actionError}</p>{/if}
 

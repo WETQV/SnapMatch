@@ -3,6 +3,7 @@
   import { BRAND, PRESETS, isHex } from "./accent";
   import { inApp } from "./api";
   import { THEMES, look, update } from "./appearance.svelte";
+  import BotGroup from "./BotGroup.svelte";
   import { tip } from "./tooltip";
 
   let saveError = $state<string | null>(null);
@@ -22,6 +23,8 @@
 
 <div class="settings">
   <h1>Настройки</h1>
+
+  <BotGroup />
 
   <section class="panel group" aria-labelledby="look-title">
     <h2 id="look-title">Оформление</h2>
