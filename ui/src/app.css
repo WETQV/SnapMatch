@@ -1,0 +1,107 @@
+/* Токены SnapMatch 2.0 (DESIGN.md). Цвет — только отсюда. */
+:root {
+  /* светлая тема */
+  --bg: #F5F3F0; --surface: #FFFFFF; --raised: #EFECE8; --border: #E1DCD5;
+  --text: #1D1B19; --muted: #67625C;
+  --ok: #2E8A5C; --warn: #94650C; --error: #C23B33; --info: #2F6FC0;
+  /* акцент задаёт accent.ts под тему с проверкой контраста */
+  --accent: #B8441F; --accent-hover: #A33A19; --on-accent: #FFFFFF; --accent-soft: rgb(184 68 31 / 0.10);
+
+  --font-ui: "Onest", "Segoe UI", "Noto Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  --r-panel: 8px; --r-bubble: 14px; --r-tail: 4px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --shadow-tip: 0 4px 16px rgb(0 0 0 / 0.18);
+  --shadow-seg: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.2);
+  --mask-solid: #000; /* для маски важна только непрозрачность */
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) {
+    --bg: #131214; --surface: #1B1A1D; --raised: #242226; --border: #2F2D32;
+    --text: #EEEAE5; --muted: #A39E98;
+    --ok: #4CB782; --warn: #E0A93B; --error: #E5534B; --info: #6FA3E8;
+    color-scheme: dark;
+  }
+}
+:root[data-mode="dark"] {
+  --bg: #131214; --surface: #1B1A1D; --raised: #242226; --border: #2F2D32;
+  --text: #EEEAE5; --muted: #A39E98;
+  --ok: #4CB782; --warn: #E0A93B; --error: #E5534B; --info: #6FA3E8;
+  color-scheme: dark;
+}
+:root[data-mode="oled"] {
+  --bg: #000000; --surface: #0B0B0C; --raised: #151416; --border: #232225;
+  --text: #EEEAE5; --muted: #9C9791;
+  --ok: #4CB782; --warn: #E0A93B; --error: #E5534B; --info: #6FA3E8;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+body {
+  font-family: var(--font-ui); font-size: 15px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color .2s var(--ease), color .2s var(--ease);
+}
+#app { height: 100%; }
+h1, h2, h3 { margin: 0; text-wrap: balance; font-weight: 600; letter-spacing: -0.01em; }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, label[for], summary, [role="button"], [role="switch"], [role="radio"] { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); font-size: 13px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+
+/* Полос прокрутки нет (DESIGN.md): продолжение показывает растворяющийся край. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
+.fade-scroll {
+  --fade-top: 0px; --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--mask-solid) var(--fade-top), var(--mask-solid) calc(100% - var(--fade-bottom)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, var(--mask-solid) var(--fade-top), var(--mask-solid) calc(100% - var(--fade-bottom)), transparent 100%);
+}
+
+/* Общие элементы */
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 20px; min-width: 0; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1px solid var(--border); background: var(--raised); border-radius: var(--r-panel);
+  padding: 10px 16px; min-height: 44px; font-size: 14px; font-weight: 500;
+  transition: background-color .15s var(--ease), border-color .15s var(--ease), transform .1s var(--ease);
+}
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn:active:not(:disabled) { transform: scale(.98); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn:disabled { opacity: .55; }
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 2px; }
+.seg button {
+  border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; color: var(--muted);
+  min-height: 32px; transition: background-color .15s var(--ease), color .15s var(--ease);
+}
+.seg button[aria-pressed="true"], .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-seg); }
+.seg button:hover:not([aria-pressed="true"]):not([aria-checked="true"]) { color: var(--text); }
+
+/* Анимации выключены настройкой или системой: остаётся только смена цвета. */
+:root.no-motion *, :root.no-motion *::before, :root.no-motion *::after { animation: none !important; transition-property: background-color, color, border-color !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-property: background-color, color, border-color !important; }
+}
+
+/* Подсказка-«реплика»: острый угол со стороны элемента. */
+.tip {
+  position: fixed; z-index: 50; width: max-content; max-width: min(300px, calc(100vw - 16px));
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
+  padding: 10px 12px; pointer-events: none;
+  opacity: 0; transform: translateY(4px);
+  transition: opacity .12s var(--ease), transform .12s var(--ease);
+}
+.tip[data-side="below"] { border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble); }
+.tip[data-side="above"] { border-radius: var(--r-bubble) var(--r-bubble) var(--r-bubble) var(--r-tail); transform: translateY(-4px); }
+.tip.on { opacity: 1; transform: none; }
+.tip strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.tip span { display: block; font-size: 13px; color: var(--muted); line-height: 1.45; }

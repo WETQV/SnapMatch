@@ -16,6 +16,7 @@ snapmatch-core = { path = "crates/snapmatch-core" }
 snapmatch-llm = { path = "crates/snapmatch-llm" }
 snapmatch-mcp = { path = "crates/snapmatch-mcp" }
 snapmatch-voice = { path = "crates/snapmatch-voice" }
+snapmatch-bot = { path = "crates/snapmatch-bot" }
 snapmatch-telegram = { path = "crates/snapmatch-telegram" }
 
 anyhow = "1"

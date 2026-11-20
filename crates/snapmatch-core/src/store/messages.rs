@@ -670,3 +670,96 @@ mod tests {
         );
     }
 }
+
+/// Вопрос и ответ бота на него (лента на главном экране приложения).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Exchange {
+    /// id ответа в базе.
+    pub id: i64,
+    pub chat_id: Option<i64>,
+    pub chat_title: Option<String>,
+    pub chat_type: Option<String>,
+    /// Кто спросил.
+    pub author: Option<String>,
+    pub question: Option<String>,
+    pub answer: String,
+    /// UTC `YYYY-MM-DD HH:MM:SS`.
+    pub at: Option<String>,
+    pub secretary: bool,
+}
+
+/// Последние ответы бота с вопросами, на которые он отвечал (новые первыми).
+pub fn recent_exchanges(c: &Connection, limit: usize) -> rusqlite::Result<Vec<Exchange>> {
+    let mut stmt = c.prepare(
+        "SELECT a.id, a.chat_id, a.chat_title, a.chat_type, q.author_full_name, q.content, a.content, a.timestamp,
+                COALESCE(a.source_mode, 'normal') = 'secretary'
+         FROM messages a
+         LEFT JOIN messages q ON q.chat_id = a.chat_id AND q.telegram_message_id = a.reply_to_message_id AND q.role = 'user'
+         WHERE a.role = 'assistant' AND COALESCE(a.is_deleted, 0) = 0
+         ORDER BY a.id DESC LIMIT ?1",
+    )?;
+    stmt.query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |r| {
+        Ok(Exchange {
+            id: r.get(0)?,
+            chat_id: r.get(1)?,
+            chat_title: r.get(2)?,
+            chat_type: r.get(3)?,
+            author: r.get(4)?,
+            question: r.get(5)?,
+            answer: r.get(6)?,
+            at: super::text_col(r, "timestamp")?,
+            secretary: r.get(8)?,
+        })
+    })?
+    .collect()
+}
+
+#[cfg(test)]
+mod exchange_tests {
+    use super::*;
+    use crate::store::test_db;
+
+    #[test]
+    fn exchange_pairs_answer_with_question() {
+        let c = test_db();
+        let u = crate::store::users::ensure(&c, 7, None, Some("Аня"), None).unwrap();
+        add(
+            &c,
+            &NewMessage {
+                chat_id: Some(7),
+                telegram_message_id: Some(10),
+                author_full_name: Some("Аня".into()),
+                ..NewMessage::new(u.id, "user", "Какая погода?")
+            },
+        )
+        .unwrap();
+        add(
+            &c,
+            &NewMessage {
+                chat_id: Some(7),
+                reply_to_message_id: Some(10),
+                ..NewMessage::new(u.id, "assistant", "Солнечно")
+            },
+        )
+        .unwrap();
+        add(
+            &c,
+            &NewMessage {
+                chat_id: Some(8),
+                ..NewMessage::new(u.id, "assistant", "Без вопроса")
+            },
+        )
+        .unwrap();
+        let x = recent_exchanges(&c, 5).unwrap();
+        assert_eq!(x.len(), 2);
+        assert_eq!(
+            (
+                x[1].question.as_deref(),
+                x[1].answer.as_str(),
+                x[1].author.as_deref()
+            ),
+            (Some("Какая погода?"), "Солнечно", Some("Аня"))
+        );
+        assert_eq!(x[0].question, None);
+    }
+}
