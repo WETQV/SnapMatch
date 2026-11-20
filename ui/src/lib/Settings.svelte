@@ -104,7 +104,7 @@
 </div>
 
 <style>
-  .settings { display: grid; gap: 16px; max-width: 760px; }
+  .settings { display: grid; gap: 16px; }
   h1 { font-size: 28px; }
   .group { display: grid; gap: 4px; }
   .group h2 { font-size: 17px; margin-bottom: 8px; }
