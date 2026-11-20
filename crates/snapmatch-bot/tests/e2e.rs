@@ -505,3 +505,87 @@ async fn last_model_cannot_be_disabled() {
         "Нельзя выключить последнюю включённую модель."
     );
 }
+
+async fn admin_world(updates: Value) -> World {
+    world_with(updates, |s| {
+        s.admin_telegram_ids = vec![7];
+        s.system_prompt = "Старый промпт".into();
+    })
+    .await
+}
+
+fn msg(text: &str) -> snapmatch_telegram::types::Message {
+    serde_json::from_value(text_msg(2, 7, text, json!([]))).unwrap()
+}
+
+#[tokio::test]
+async fn prompt_edit_template_and_history() {
+    let w = admin_world(
+        json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:prompt:edit", 500)}]),
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &msg("Ты {{char}}, отвечай кратко. {{usr_name}}"))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        rt.settings().system_prompt,
+        "Ты {{char}}, отвечай кратко. {{usr_name}}"
+    );
+    let screen = calls(&w.tg, "/sendMessage").await.last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        screen.contains("<blockquote expandable>") && screen.contains("usr_name"),
+        "{screen}"
+    );
+
+    let store = SettingsStore::open(w.data.clone()).unwrap();
+    assert_eq!(store.load_prompt_history()[0]["text"], "Старый промпт");
+
+    // Сохранить текущий промпт как шаблон «Кратко».
+    let key = snapmatch_bot::menu::test_hooks::set_pending_template_name(&rt, 7, 7);
+    assert!(key);
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &msg("Кратко"))
+            .await
+            .unwrap()
+    );
+    let templates = store.load_prompt_templates();
+    assert_eq!(templates[0]["name"], "Кратко");
+}
+
+#[tokio::test]
+async fn generation_param_validation() {
+    let w = admin_world(json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:gen:set:temperature", 500)}])).await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &msg("5"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        calls(&w.tg, "/sendMessage").await.last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("Нужно от 0 до 2")
+    );
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &msg("0,3"))
+            .await
+            .unwrap(),
+        "ждём повторного ввода"
+    );
+    assert!((rt.settings().temperature - 0.3).abs() < 1e-9);
+}

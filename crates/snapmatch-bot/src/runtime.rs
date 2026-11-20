@@ -278,6 +278,16 @@ impl Runtime {
             failed.then(std::time::Instant::now);
     }
 
+    /// Перечитать настройки с диска (их сохранил кто-то другой, например шаблоны промпта).
+    pub fn refresh_settings(&self) -> anyhow::Result<()> {
+        let (settings, _) = SettingsStore::open(self.data_dir.clone())?.load()?;
+        *self
+            .settings
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(settings);
+        Ok(())
+    }
+
     /// Изменить и сохранить настройки (из меню). Модели не пересоздаются — для этого [`Self::reload`].
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> anyhow::Result<Arc<Settings>> {
         let store = SettingsStore::open(self.data_dir.clone())?;

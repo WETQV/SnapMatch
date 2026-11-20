@@ -2,6 +2,7 @@
 //! цвет по смыслу, человеческие тексты, кастомные эмодзи. Callback-данные совместимы с 1.0.x
 //! (`menu:<раздел>:<действие>[:арг]`), так что кнопки в старых сообщениях продолжают работать.
 
+pub mod prompt;
 pub mod theme;
 
 use std::collections::HashMap;
@@ -9,7 +10,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use snapmatch_core::settings::Settings;
+use snapmatch_core::settings::{Settings, SettingsStore};
 use snapmatch_core::store::users::{self, User};
 use snapmatch_telegram::types::{
     CallbackQuery, ChatType, InlineKeyboardButton, InlineKeyboardMarkup, Message,
@@ -34,6 +35,9 @@ struct Session {
 enum Pending {
     EmojiPack,
     UserFind,
+    PromptText,
+    TemplateName,
+    Param(&'static str),
 }
 
 #[derive(Debug, Default)]
@@ -168,6 +172,10 @@ fn main_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
                 Kind::Plain,
             ),
             t.button("settings", "Настройки", "menu:settings:open", Kind::Plain),
+        ]);
+        rows.push(vec![
+            t.button("", "Промпт", "menu:prompt:open", Kind::Plain),
+            t.button("", "Генерация", "menu:gen:open", Kind::Plain),
         ]);
         rows.push(vec![if paused {
             t.button(
@@ -1162,6 +1170,91 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             show(&c, chat_id, edit, None, appearance_screen).await
         }
         ("appearance", _) => show(&c, chat_id, edit, None, appearance_screen).await,
+        ("prompt", "edit") => {
+            MenuState::lock(&rt.menu.pending).insert(key, Pending::PromptText);
+            show(&c, chat_id, edit, None, |_, t| prompt::edit_screen(t)).await
+        }
+        ("prompt", "templates" | "tpl_apply" | "tpl_del" | "history" | "restore" | "clear") => {
+            let store = SettingsStore::open(rt.data_dir.clone())?;
+            let idx: Option<usize> = arg.parse().ok();
+            match action {
+                "tpl_apply" | "restore" => {
+                    let list = if action == "tpl_apply" { store.load_prompt_templates() } else { store.load_prompt_history() };
+                    if let Some(text) = idx.and_then(|i| list.get(i)).and_then(|x| x.get("text")).and_then(serde_json::Value::as_str) {
+                        prompt::save_prompt(&store, text)?;
+                        rt.refresh_settings()?;
+                        toast = Some(if action == "restore" { "Версия возвращена" } else { "Шаблон применён" }.into());
+                    }
+                }
+                "tpl_del" => {
+                    let mut list = store.load_prompt_templates();
+                    if let Some(i) = idx.filter(|i| *i < list.len()) {
+                        list.remove(i);
+                        store.save_prompt_templates(&list)?;
+                        toast = Some("Шаблон удалён".into());
+                    }
+                }
+                "clear" => {
+                    prompt::save_prompt(&store, "")?;
+                    rt.refresh_settings()?;
+                    toast = Some("Промпт выключен, прошлый — в истории".into());
+                }
+                _ => {}
+            }
+            let c = context(rt, &q.from, chat_kind).await?;
+            match action {
+                "history" | "restore" => {
+                    let history = store.load_prompt_history();
+                    show(&c, chat_id, edit, None, |_, t| prompt::history_screen(t, &history)).await
+                }
+                "clear" => show(&c, chat_id, edit, None, |c, t| prompt::prompt_screen(t, &c.settings)).await,
+                _ => {
+                    let templates = store.load_prompt_templates();
+                    let current = c.settings.system_prompt.clone();
+                    show(&c, chat_id, edit, None, |_, t| prompt::templates_screen(t, &templates, &current)).await
+                }
+            }
+        }
+        ("prompt", "tpl_save") => {
+            MenuState::lock(&rt.menu.pending).insert(key, Pending::TemplateName);
+            show(&c, chat_id, edit, None, |_, t| prompt::template_name_screen(t)).await
+        }
+        ("prompt", "tpl_del_confirm") => {
+            let name = SettingsStore::open(rt.data_dir.clone())?
+                .load_prompt_templates()
+                .get(arg.parse::<usize>().unwrap_or(usize::MAX))
+                .and_then(|x| x.get("name"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("шаблон")
+                .to_owned();
+            let question = format!("Удалить шаблон «{name}»?");
+            let yes = format!("menu:prompt:tpl_del:{arg}");
+            show(&c, chat_id, edit, None, |_, t| confirm_screen(t, &question, &yes, "menu:prompt:templates")).await
+        }
+        ("prompt", "clear_confirm") => {
+            show(&c, chat_id, edit, None, |_, t| {
+                let mut s = confirm_screen(t, "Выключить системный промпт?", "menu:prompt:clear", "menu:prompt:open");
+                s.text = format!("{} <b>Выключить системный промпт?</b>\nМодель будет отвечать без инструкций. Текущий текст сохранится в «Прошлых версиях».", t.icon("warning"));
+                s.rows = vec![vec![t.button("off", "Выключить", "menu:prompt:clear", Kind::Danger), t.button("", "Отмена", "menu:prompt:open", Kind::Plain)]];
+                s
+            })
+            .await
+        }
+        ("prompt", "placeholders") => show(&c, chat_id, edit, None, |_, t| prompt::placeholders_screen(t)).await,
+        ("prompt", _) => {
+            MenuState::lock(&rt.menu.pending).remove(&key);
+            show(&c, chat_id, edit, None, |c, t| prompt::prompt_screen(t, &c.settings)).await
+        }
+        ("gen", "set") if prompt::param(arg).is_some() => {
+            let p = prompt::param(arg).unwrap_or(&prompt::PARAMS[0]);
+            MenuState::lock(&rt.menu.pending).insert(key, Pending::Param(p.key));
+            let current = prompt::param_value(&c.settings, p.key);
+            show(&c, chat_id, edit, None, |_, t| prompt::param_input_screen(t, p, current)).await
+        }
+        ("gen", _) => {
+            MenuState::lock(&rt.menu.pending).remove(&key);
+            show(&c, chat_id, edit, None, |c, t| prompt::generation_screen(t, &c.settings)).await
+        }
         ("users", "open" | "find_cancel") => {
             MenuState::lock(&rt.menu.user_filters).remove(&q.from.id);
             MenuState::lock(&rt.menu.pending).remove(&key);
@@ -1303,6 +1396,9 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
     match pending {
         Some(Pending::EmojiPack) => {}
         Some(Pending::UserFind) => return find_user_input(rt, m, from).await.map(|()| true),
+        Some(p @ (Pending::PromptText | Pending::TemplateName | Pending::Param(_))) => {
+            return prompt_input(rt, m, from, p).await.map(|()| true);
+        }
         None => return Ok(false),
     }
     let text = m.text.clone().unwrap_or_default();
@@ -1408,4 +1504,113 @@ async fn find_user_input(
         }
     }
     Ok(())
+}
+
+/// Отправить экран новым сообщением и сделать его текущим меню (после ввода текстом).
+async fn show_new(
+    c: &Ctx<'_>,
+    m: &Message,
+    from: i64,
+    render: impl Fn(&Ctx<'_>, &Theme) -> Screen,
+) -> anyhow::Result<()> {
+    if let Some(id) = show(c, m.chat.id, None, Some(m.message_id), render).await? {
+        let previous = MenuState::lock(&c.rt.menu.sessions).insert(
+            (from, m.chat.id),
+            Session {
+                message_id: id,
+                touched: Instant::now(),
+            },
+        );
+        if let Some(prev) = previous {
+            let _ = c.rt.bot.delete_message(m.chat.id, prev.message_id).await;
+        }
+    }
+    Ok(())
+}
+
+/// Ввод для разделов «Промпт» и «Генерация».
+async fn prompt_input(
+    rt: &Arc<Runtime>,
+    m: &Message,
+    from: &snapmatch_telegram::types::User,
+    pending: Pending,
+) -> anyhow::Result<()> {
+    let c = context(rt, from, m.chat.kind).await?;
+    if !c.admin() {
+        return Ok(());
+    }
+    let text = m.text.clone().unwrap_or_default();
+    let store = SettingsStore::open(rt.data_dir.clone())?;
+    match pending {
+        Pending::PromptText => {
+            prompt::save_prompt(&store, &text)?;
+            rt.refresh_settings()?;
+            tracing::info!(
+                by = from.id,
+                chars = text.chars().count(),
+                "системный промпт изменён из Telegram"
+            );
+            let c = context(rt, from, m.chat.kind).await?;
+            show_new(&c, m, from.id, |c, t| prompt::prompt_screen(t, &c.settings)).await
+        }
+        Pending::TemplateName => {
+            let name: String = text.trim().chars().take(64).collect();
+            let name = if name.is_empty() {
+                "Без имени".to_owned()
+            } else {
+                name
+            };
+            let mut list = store.load_prompt_templates();
+            list.retain(|x| {
+                x.get("name").and_then(serde_json::Value::as_str) != Some(name.as_str())
+            });
+            list.push(serde_json::json!({"name": name, "text": c.settings.system_prompt}));
+            store.save_prompt_templates(&list)?;
+            let current = c.settings.system_prompt.clone();
+            show_new(&c, m, from.id, |_, t| {
+                prompt::templates_screen(t, &list, &current)
+            })
+            .await
+        }
+        Pending::Param(key) => {
+            let Some(p) = prompt::param(key) else {
+                return Ok(());
+            };
+            match prompt::parse_param(p, &text) {
+                Ok(v) => {
+                    rt.update_settings(|s| prompt::set_param(s, key, v))?;
+                    let c = context(rt, from, m.chat.kind).await?;
+                    show_new(&c, m, from.id, |c, t| {
+                        prompt::generation_screen(t, &c.settings)
+                    })
+                    .await
+                }
+                Err(e) => {
+                    MenuState::lock(&rt.menu.pending)
+                        .insert((from.id, m.chat.id), Pending::Param(key));
+                    rt.bot
+                        .send_message(
+                            &SendMessage::new(m.chat.id, format!("{e} Попробуй ещё раз."))
+                                .reply_to(m.message_id),
+                        )
+                        .await?;
+                    Ok(())
+                }
+            }
+        }
+        Pending::EmojiPack | Pending::UserFind => Ok(()),
+    }
+}
+
+/// Хуки для сквозных тестов: поставить ожидание ввода без нажатия кнопки.
+#[doc(hidden)]
+pub mod test_hooks {
+    use super::{MenuState, Pending};
+    use crate::runtime::Runtime;
+
+    pub fn set_pending_template_name(rt: &Runtime, user: i64, chat: i64) -> bool {
+        MenuState::lock(&rt.menu.pending)
+            .insert((user, chat), Pending::TemplateName)
+            .is_none()
+    }
 }
