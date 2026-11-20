@@ -909,3 +909,123 @@ async fn admin_menu_mcp_section() {
     assert_eq!(server["tools"][1]["requires_confirmation"], false);
     assert!(texts.iter().any(|t| t.contains("вызовы и отказы")));
 }
+
+#[tokio::test]
+async fn voice_message_is_transcribed_and_answered() {
+    let ogg = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../snapmatch-voice/tests/fixtures/voice.ogg"
+    ))
+    .unwrap();
+    let voice = |id: i64| {
+        json!({"message_id": id, "date": now(), "chat": {"id": 7, "type": "private"},
+            "from": {"id": 7, "is_bot": false, "first_name": "Ветка", "username": "vetka"},
+            "voice": {"file_id": format!("f{id}"), "file_unique_id": "u", "duration": 2, "mime_type": "audio/ogg", "file_size": ogg.len()}})
+    };
+    let w = world_with(json!([{"update_id": 1, "message": voice(1)}]), |s| {
+        s.stt_enabled = true;
+        s.stt_engine = "custom".into();
+        s.stt_annotate = true;
+        s.stt_custom_model = "whisper-local".into();
+    })
+    .await;
+    // Сервер распознавания — тот же мок, что у модели (свой путь).
+    let llm_uri = w.llm.uri();
+    let store = SettingsStore::open(w.data.clone()).unwrap();
+    let (mut s, _) = store.load().unwrap();
+    s.stt_custom_base_url = format!("{llm_uri}/v1");
+    store.save(&s).unwrap();
+
+    Mock::given(path_regex("getFile$"))
+        .respond_with(ok(
+            json!({"file_id": "f1", "file_unique_id": "u", "file_path": "voice/file_1.oga"}),
+        ))
+        .mount(&w.tg)
+        .await;
+    Mock::given(path_regex("/file/bot1:TEST/voice/file_1.oga$"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(ogg.clone()))
+        .mount(&w.tg)
+        .await;
+    Mock::given(path_regex("audio/transcriptions$"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"text": "какая сегодня погода"})),
+        )
+        .mount(&w.llm)
+        .await;
+
+    let tg = &w.tg;
+    let rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+
+    assert_eq!(sent(&w.tg).await[0]["text"], "Привет, Аня!");
+    let chat: Vec<Value> = w
+        .llm
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path().ends_with("chat/completions"))
+        .map(|r| r.body_json().unwrap())
+        .collect();
+    let last_user = chat[0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .cloned()
+        .unwrap();
+    let content = last_user["content"].as_str().unwrap();
+    assert!(content.contains("[Голосовое]"), "{content}");
+    assert!(content.contains("какая сегодня погода"), "{content}");
+
+    let log = rt
+        .db
+        .run(|c| snapmatch_core::store::voice::recent(c, 5, None))
+        .await
+        .unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        (
+            log[0].status.as_str(),
+            log[0].media_type.as_str(),
+            log[0].text.as_str()
+        ),
+        ("ok", "voice", "какая сегодня погода")
+    );
+    assert_eq!(log[0].author_username.as_deref(), Some("vetka"));
+}
+
+#[tokio::test]
+async fn voice_error_is_explained_and_logged() {
+    let w = world_with(
+        json!([{"update_id": 1, "message": {"message_id": 1, "date": now(), "chat": {"id": 7, "type": "private"},
+            "from": {"id": 7, "is_bot": false, "first_name": "Ветка"},
+            "voice": {"file_id": "f1", "file_unique_id": "u", "duration": 2}}}]),
+        |s| {
+            s.stt_enabled = true;
+            s.stt_engine = "openai".into(); // ключа нет
+        },
+    )
+    .await;
+    Mock::given(path_regex("getFile$"))
+        .respond_with(ok(
+            json!({"file_id": "f1", "file_unique_id": "u", "file_path": "voice/a.oga"}),
+        ))
+        .mount(&w.tg)
+        .await;
+    Mock::given(path_regex("/file/"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"OggS".to_vec()))
+        .mount(&w.tg)
+        .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+    let text = sent(&w.tg).await[0]["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("раздел «Голос»"), "{text}");
+    let log = rt
+        .db
+        .run(|c| snapmatch_core::store::voice::recent(c, 5, None))
+        .await
+        .unwrap();
+    assert_eq!(log[0].status, "error");
+    assert!(log[0].error.contains("API-ключ"), "{}", log[0].error);
+}

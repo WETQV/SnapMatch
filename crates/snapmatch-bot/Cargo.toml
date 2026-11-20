@@ -18,6 +18,7 @@ serde_json = { workspace = true }
 snapmatch-core = { workspace = true }
 snapmatch-llm = { workspace = true }
 snapmatch-mcp = { workspace = true }
+snapmatch-voice = { workspace = true }
 snapmatch-telegram = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }

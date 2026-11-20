@@ -7,6 +7,7 @@
 pub mod mcp;
 pub mod messages;
 pub mod users;
+pub mod voice;
 
 use rusqlite::Row;
 

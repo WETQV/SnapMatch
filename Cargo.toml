@@ -15,6 +15,7 @@ publish = false
 snapmatch-core = { path = "crates/snapmatch-core" }
 snapmatch-llm = { path = "crates/snapmatch-llm" }
 snapmatch-mcp = { path = "crates/snapmatch-mcp" }
+snapmatch-voice = { path = "crates/snapmatch-voice" }
 snapmatch-telegram = { path = "crates/snapmatch-telegram" }
 
 anyhow = "1"
@@ -25,7 +26,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 fancy-regex = "0.20"
 fernet = { version = "0.2", default-features = false, features = ["rustcrypto"] }
 regex = "1"
-reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider", "http2", "charset", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "multipart", "rustls-no-provider", "http2", "charset", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rusqlite = { version = "0.42", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

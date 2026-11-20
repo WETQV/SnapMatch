@@ -15,12 +15,14 @@ use snapmatch_core::settings::{Settings, SettingsStore};
 use snapmatch_core::store::mcp as mcp_store;
 use snapmatch_core::store::messages::{self as msgs, HistoryFilter, NewMessage};
 use snapmatch_core::store::users::{self, User};
+use snapmatch_core::store::voice as voice_store;
 use snapmatch_llm::engine::{Engine, RequestContext, ToolHost, UsageSink};
 use snapmatch_llm::pool::{Lease, ModelPool, Requirements};
 use snapmatch_llm::tokens::{Heuristic, count_message_tokens};
 use snapmatch_mcp::{AuditEvent, McpHost};
 use snapmatch_telegram::types::{ChatMemberUpdated, ChatType, ContentKind, Message, UpdateKind};
 use snapmatch_telegram::{Bot, TgError};
+use snapmatch_voice::{MediaKind, SttError, Transcriber};
 use tokio_util::sync::CancellationToken;
 
 use crate::access::{self, Source};
@@ -188,6 +190,7 @@ pub struct Runtime {
     http: reqwest::Client,
     pub engine: Arc<Engine>,
     pub mcp: Arc<McpHost>,
+    pub voice: Transcriber,
     settings_write: Mutex<()>,
     pub scheduler: Arc<Scheduler<Request>>,
     pub stops: StopButtons,
@@ -280,6 +283,7 @@ impl Runtime {
             }),
             Arc::new(Heuristic),
         ));
+        let voice = Transcriber::new(http.clone(), dir.root().to_path_buf());
         let rt = Arc::new(Self {
             bot,
             identity,
@@ -290,6 +294,7 @@ impl Runtime {
             http,
             engine,
             mcp,
+            voice,
             settings_write: Mutex::new(()),
             scheduler: Scheduler::new(),
             stops: StopButtons::default(),
@@ -689,19 +694,53 @@ impl Runtime {
         }
 
         let should = addressing.should_process && !is_old;
-        let reply_note = self.reply_annotation(&m).await;
+        let mut reply_note = self.reply_annotation(&m).await;
         let mut attachments = Vec::new();
+        let mut transcript = None;
         match kind {
             ContentKind::Voice | ContentKind::VideoNote => {
-                if should {
-                    let text = if settings.stt_enabled {
-                        "Распознавание голосовых в SnapMatch 2.0 появится в одном из следующих обновлений."
-                    } else {
-                        "Поддержка голосовых сообщений и кружочков отключена в настройках."
-                    };
-                    self.ephemeral(&m, text).await;
+                if !settings.stt_enabled {
+                    if should {
+                        self.ephemeral(
+                            &m,
+                            "Поддержка голосовых сообщений и кружочков отключена в настройках.",
+                        )
+                        .await;
+                    }
+                    return Ok(());
                 }
-                return Ok(());
+                match self.transcribe_media(&m, kind, &settings).await {
+                    Ok(Some(text)) => {
+                        if settings.stt_annotate {
+                            let prefix = if kind == ContentKind::VideoNote {
+                                "[Кружочек]"
+                            } else {
+                                "[Голосовое]"
+                            };
+                            reply_note = Some(match reply_note {
+                                Some(note) => format!("{prefix}: {note}"),
+                                None => prefix.to_owned(),
+                            });
+                        }
+                        transcript = Some(text);
+                    }
+                    Ok(None) => {
+                        if should {
+                            self.ephemeral(
+                                &m,
+                                "Не удалось распознать речь в голосовом сообщении или кружочке.",
+                            )
+                            .await;
+                        }
+                        return Ok(());
+                    }
+                    Err(text) => {
+                        if should {
+                            self.ephemeral(&m, text).await;
+                        }
+                        return Ok(());
+                    }
+                }
             }
             ContentKind::Photo => {
                 if let Some(p) = m.photo.iter().max_by_key(|p| p.width * p.height) {
@@ -733,14 +772,18 @@ impl Runtime {
             _ => {}
         }
 
-        let raw = m
-            .text
+        let raw = transcript
             .clone()
+            .or_else(|| m.text.clone())
             .or_else(|| m.caption.clone())
             .unwrap_or_default();
         let clean = snapmatch_llm::text::clean_hidden_characters(&raw);
-        let mentionless =
-            snapmatch_llm::text::clean_hidden_characters(&addressing.text_without_mentions);
+        // У голосового нет упоминаний в тексте: для модели — вся расшифровка.
+        let mentionless = snapmatch_llm::text::clean_hidden_characters(
+            transcript
+                .as_deref()
+                .unwrap_or(&addressing.text_without_mentions),
+        );
         let join = |base: &str| match (&reply_note, base.trim().is_empty()) {
             (Some(note), false) => format!("{note}\n{base}").trim().to_owned(),
             (Some(note), true) => note.clone(),
@@ -774,6 +817,8 @@ impl Runtime {
         let content_type = match (kind, attachments.is_empty()) {
             (ContentKind::Photo | ContentKind::Document, false) => "image",
             (_, false) => "image_ref",
+            (ContentKind::Voice, true) => "voice",
+            (ContentKind::VideoNote, true) => "video_note",
             _ => "text",
         };
         let chat_title = if is_group {
@@ -938,6 +983,80 @@ impl Runtime {
                 "Ответ"
             }
         ))
+    }
+
+    /// Распознать голосовое или кружочек и записать в историю расшифровок.
+    /// `Ok(None)` — речи не нашлось; `Err` — что сказать пользователю.
+    async fn transcribe_media(
+        &self,
+        m: &Message,
+        kind: ContentKind,
+        settings: &Settings,
+    ) -> Result<Option<String>, &'static str> {
+        let (media, media_kind) = match kind {
+            ContentKind::Voice => (m.voice.as_ref(), MediaKind::Voice),
+            _ => (m.video_note.as_ref(), MediaKind::VideoNote),
+        };
+        let Some(media) = media else {
+            return Ok(None);
+        };
+        let limit_mb = settings.stt_max_upload_mb.max(1);
+        let limit = u64::from(limit_mb) * 1024 * 1024;
+        let result = async {
+            if media.file_size.is_some_and(|size| size > limit) {
+                return Err(SttError::TooLarge(limit_mb));
+            }
+            let file = self
+                .bot
+                .get_file(&media.file_id)
+                .await
+                .map_err(|e| SttError::Download(e.to_string()))?;
+            let path = file
+                .file_path
+                .ok_or_else(|| SttError::Download("у файла нет пути".into()))?;
+            let bytes = self
+                .bot
+                .download(&path, limit)
+                .await
+                .map_err(|e| SttError::Download(e.to_string()))?;
+            self.voice.transcribe(settings, bytes, media_kind).await
+        }
+        .await;
+        let from = m.from.as_ref();
+        let mut log = voice_store::Transcription {
+            chat_id: Some(m.chat.id),
+            chat_type: Some(m.chat.kind.as_str().into()),
+            telegram_message_id: Some(m.message_id),
+            author_telegram_id: from.map(|u| u.id),
+            author_username: from.and_then(|u| u.username.clone()),
+            media_type: media_kind.as_str().into(),
+            engine: Some(settings.stt_engine.clone()),
+            duration_sec: Some(f64::from(media.duration)),
+            ..Default::default()
+        };
+        let answer = match result {
+            Ok(t) => {
+                log.status = if t.text.is_empty() { "empty" } else { "ok" }.into();
+                log.text = t.text.clone();
+                tracing::info!(
+                    kind = media_kind.as_str(),
+                    engine = t.engine.key(),
+                    chars = t.text.chars().count(),
+                    "речь распознана"
+                );
+                Ok(Some(t.text).filter(|t| !t.is_empty()))
+            }
+            Err(e) => {
+                tracing::warn!(kind = media_kind.as_str(), error = %e, "распознавание речи не удалось");
+                log.status = "error".into();
+                log.error = e.to_string();
+                Err(e.user_message())
+            }
+        };
+        if let Err(e) = self.db.run(move |c| voice_store::add(c, &log)).await {
+            tracing::warn!(error = %e, "расшифровка не записана в историю");
+        }
+        answer
     }
 
     /// Скачивает картинку в `assets/uploads/` каталога данных.
