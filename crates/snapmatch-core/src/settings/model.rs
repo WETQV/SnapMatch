@@ -115,7 +115,7 @@ impl Default for Settings {
             oled_mode: false,
             ui_theme: UiTheme::Dark,
             ui_accent: "brand".into(),
-            ui_frameless: cfg!(target_os = "linux"),
+            ui_frameless: true, // 2.0: своя рамка везде (в 1.0.x — только на Linux)
             ui_animations: true,
             stt_enabled: false,
             stt_engine: "custom".into(),

@@ -411,8 +411,7 @@ fn main() {
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).
-            let frameless = read_settings(&app.state::<App>().dir)
-                .map_or(cfg!(target_os = "linux"), |s| s.ui_frameless);
+            let frameless = read_settings(&app.state::<App>().dir).is_none_or(|s| s.ui_frameless);
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_decorations(!frameless);
             }
