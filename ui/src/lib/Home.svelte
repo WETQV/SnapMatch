@@ -6,6 +6,7 @@
   import { motionOn } from "./appearance.svelte";
   import Count from "./Count.svelte";
   import { fadeScroll } from "./fade";
+  import { ago, compact, duration } from "./format";
   import { tip } from "./tooltip";
 
   let { status, statusError, onOpen }: { status: Status | null; statusError: string | null; onOpen: (section: "models" | "settings") => void } = $props();
@@ -22,29 +23,8 @@
   // Отдельное значение: обновляется только когда число запросов действительно изменилось.
   const requests = $derived(status?.requests ?? 0);
 
-  function uptime(secs: number): string {
-    const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
-    if (h > 0) return `${h} ч ${m} мин`;
-    if (m > 0) return `${m} мин`;
-    return "меньше минуты";
-  }
 
-  function compact(n: number): string {
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(".", ",")} млн`;
-    if (n >= 10_000) return `${Math.round(n / 1000)} тыс.`;
-    return n.toLocaleString("ru-RU");
-  }
 
-  function ago(at: string | null): string {
-    if (!at) return "";
-    const t = Date.parse(at.replace(" ", "T") + "Z");
-    if (Number.isNaN(t)) return "";
-    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-    if (s < 60) return "только что";
-    if (s < 3600) return `${Math.floor(s / 60)} мин назад`;
-    if (s < 86400) return `${Math.floor(s / 3600)} ч назад`;
-    return new Date(t).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
-  }
 
   function where(e: Exchange): string {
     const who = e.author ?? "Кто-то";
@@ -94,7 +74,7 @@
     {:else if botState === "running" && status}
       <p class="muted">
         {#if status.bot_username}<span class="mono">@{status.bot_username}</span>, работает{:else}Работает{/if}
-        {uptime(status.uptime_secs)}
+        {duration(status.uptime_secs)}
       </p>
     {:else if botState === "stopped" && status?.error}
       <p class="problem">{status.error}</p>

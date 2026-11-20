@@ -5,6 +5,7 @@
   import { api, inApp, type ModelInput, type ModelView, type ModelsView, type ReasoningMode, type ReasoningProvider } from "./api";
   import { motionOn } from "./appearance.svelte";
   import { fadeScroll } from "./fade";
+  import { compact } from "./format";
   import { fadeOverflow } from "./clip";
   import Select from "./Select.svelte";
   import Switch from "./Switch.svelte";
@@ -121,11 +122,6 @@
     }
   }
 
-  function compact(n: number): string {
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(".", ",")} млн`;
-    if (n >= 10_000) return `${Math.round(n / 1000)} тыс.`;
-    return n.toLocaleString("ru-RU");
-  }
 
   const thinks = $derived(form !== null && form.reasoning_mode !== "default" && form.reasoning_mode !== "off");
 </script>

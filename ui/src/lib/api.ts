@@ -84,6 +84,45 @@ export interface ModelsView {
 /** Из формы; api_key: null — оставить прежний. */
 export type ModelInput = Omit<ModelView, "key_masked" | "live" | "usage"> & { api_key: string | null };
 
+export interface Person {
+  telegram_id: number;
+  name: string;
+  username: string | null;
+  priority: number;
+  is_banned: boolean;
+  is_admin: boolean;
+  last_activity: string | null;
+  messages: number;
+}
+
+export interface Group {
+  chat_id: number;
+  title: string;
+  supergroup: boolean;
+  is_banned: boolean;
+  last_activity: string | null;
+  messages: number;
+}
+
+export type GroupRuleKey = "respond_only_on_mention" | "reject_empty_mentions" | "group_parallel_mode";
+
+export interface ChatsView {
+  people: Person[];
+  groups: Group[];
+  rules: Record<GroupRuleKey, boolean>;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: "user" | "assistant" | string;
+  author: string | null;
+  content: string;
+  content_type: string | null;
+  is_summary: boolean;
+  secretary: boolean;
+  at: string | null;
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -110,6 +149,13 @@ export const api = {
   setStrategy: (strategy: string) => call<ModelsView>("set_strategy", { strategy }),
   saveModel: (original: string | null, model: ModelInput) => call<ModelsView>("save_model", { original, model }),
   deleteModel: (id: string) => call<ModelsView>("delete_model", { id }),
+  chats: () => call<ChatsView>("chats"),
+  chatMessages: (chatId: number) => call<ChatMessage[]>("chat_messages", { chatId }),
+  setPriority: (telegramId: number, priority: number) => call<void>("set_priority", { telegramId, priority }),
+  setUserBanned: (telegramId: number, banned: boolean) => call<void>("set_user_banned", { telegramId, banned }),
+  setGroupBanned: (chatId: number, banned: boolean) => call<void>("set_group_banned", { chatId, banned }),
+  clearChat: (chatId: number, mode: "person" | "conversation" | "wipe") => call<number>("clear_chat", { chatId, mode }),
+  setGroupRule: (key: GroupRuleKey, value: boolean) => call<void>("set_group_rule", { key, value }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };

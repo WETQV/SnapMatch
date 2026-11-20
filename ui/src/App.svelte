@@ -6,13 +6,15 @@
   import { look, motionOn } from "./lib/appearance.svelte";
   import Titlebar from "./lib/Titlebar.svelte";
   import { fadeScroll } from "./lib/fade";
+  import Chats from "./lib/Chats.svelte";
   import Home from "./lib/Home.svelte";
   import Models from "./lib/Models.svelte";
   import Settings from "./lib/Settings.svelte";
 
-  type Section = "home" | "models" | "settings";
+  type Section = "home" | "chats" | "models" | "settings";
   const SECTIONS: { id: Section; name: string }[] = [
     { id: "home", name: "Главная" },
+    { id: "chats", name: "Чаты" },
     { id: "models", name: "Модели" },
     { id: "settings", name: "Настройки" },
   ];
@@ -60,6 +62,8 @@
       <div class="page" in:fly={{ x: 8 * direction, duration: d(180), delay: d(60) }} out:fade={{ duration: d(60) }}>
         {#if section === "home"}
           <Home {status} {statusError} onOpen={(s) => go(s)} />
+        {:else if section === "chats"}
+          <Chats />
         {:else if section === "models"}
           <Models />
         {:else}

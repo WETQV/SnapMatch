@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod chats;
 mod models;
 
 use std::sync::{Arc, Mutex};
@@ -399,7 +400,14 @@ fn main() {
             models::set_model_active,
             models::set_strategy,
             models::save_model,
-            models::delete_model
+            models::delete_model,
+            chats::chats,
+            chats::chat_messages,
+            chats::set_priority,
+            chats::set_user_banned,
+            chats::set_group_banned,
+            chats::clear_chat,
+            chats::set_group_rule
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).
