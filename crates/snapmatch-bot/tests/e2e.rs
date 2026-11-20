@@ -589,3 +589,147 @@ async fn generation_param_validation() {
     );
     assert!((rt.settings().temperature - 0.3).abs() < 1e-9);
 }
+
+fn seed_group(w: &World, chat: i64, title: &str) {
+    use snapmatch_core::store::{messages as m, users as u};
+    let (conn, _) = snapmatch_core::db::open(&w.data.resolve_relative("database.db")).unwrap();
+    m::upsert_group(&conn, chat, "supergroup", Some(title)).unwrap();
+    let user = u::ensure(&conn, 40, Some("member"), Some("Участник"), None).unwrap();
+    for (role, text, addressed) in [
+        ("user", "болтовня", false),
+        ("user", "@snapbot привет", true),
+        ("assistant", "привет!", true),
+    ] {
+        m::add(
+            &conn,
+            &m::NewMessage {
+                chat_id: Some(chat),
+                chat_type: Some("supergroup".into()),
+                is_addressed: addressed,
+                ..m::NewMessage::new(user.id, role, text)
+            },
+        )
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn groups_ban_with_confirm_and_reset_keeps_chatter() {
+    let w = world_with(
+        json!([
+            {"update_id": 1, "callback_query": callback("c1", 7, "menu:groups:ban_confirm:-100", 500)},
+            {"update_id": 2, "callback_query": callback("c2", 7, "menu:groups:ban:-100", 500)},
+            {"update_id": 3, "callback_query": callback("c3", 7, "menu:groups:reset:-100", 500)},
+        ]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    seed_group(&w, -100, "Котики");
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        calls(tg, "/answerCallbackQuery").await.len() >= 3
+    })
+    .await;
+    let edits = calls(&w.tg, "/editMessageText").await;
+    assert!(edits.iter().any(|e| {
+        e["text"]
+            .as_str()
+            .unwrap()
+            .contains("Заблокировать «Котики»?")
+    }));
+    assert!(
+        rt.db
+            .run(|c| messages::is_group_banned(c, -100))
+            .await
+            .unwrap()
+    );
+    let left = rt
+        .db
+        .run(|c| {
+            messages::active(
+                c,
+                &HistoryFilter {
+                    chat_id: Some(-100),
+                    ..Default::default()
+                },
+                10,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        left.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(),
+        ["болтовня"],
+        "разговор с ботом забыт, болтовня осталась"
+    );
+}
+
+#[tokio::test]
+async fn old_group_menu_button_opens_current_group() {
+    let cb = json!({"id": "c1", "from": {"id": 7, "first_name": "Ветка"}, "data": "menu:group:open",
+        "message": {"message_id": 500, "date": now(), "chat": {"id": -100, "type": "supergroup", "title": "Котики"}}});
+    let w = world_with(json!([{"update_id": 1, "callback_query": cb}]), |s| {
+        s.admin_telegram_ids = vec![7]
+    })
+    .await;
+    seed_group(&w, -100, "Котики");
+    let tg = &w.tg;
+    run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    let edit = &calls(&w.tg, "/editMessageText").await[0];
+    assert!(
+        edit["text"].as_str().unwrap().contains("Котики")
+            && edit["text"]
+                .as_str()
+                .unwrap()
+                .contains("Сообщений в истории: 3"),
+        "{}",
+        edit["text"]
+    );
+}
+
+#[tokio::test]
+async fn access_admins_and_bot_policy() {
+    let w = world_with(
+        json!([
+            {"update_id": 1, "callback_query": callback("c1", 7, "menu:access:rm_admin:7", 500)},
+            {"update_id": 2, "callback_query": callback("c2", 7, "menu:access:mode", 500)},
+        ]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        calls(tg, "/answerCallbackQuery").await.len() >= 2
+    })
+    .await;
+    assert_eq!(rt.settings().admin_telegram_ids, vec![7], "себя не убрать");
+    assert_eq!(
+        rt.settings().bot_access_policy.mode,
+        snapmatch_core::settings::AccessMode::Allowlist
+    );
+
+    assert!(snapmatch_bot::menu::test_hooks::set_pending_admin_add(
+        &rt, 7, 7
+    ));
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &msg("не число"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        calls(&w.tg, "/sendMessage").await.last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("Нужен числовой")
+    );
+    assert!(
+        snapmatch_bot::menu::consume_input(&rt, &msg("12345"))
+            .await
+            .unwrap(),
+        "ждём повторного ввода"
+    );
+    assert_eq!(rt.settings().admin_telegram_ids, vec![7, 12345]);
+}

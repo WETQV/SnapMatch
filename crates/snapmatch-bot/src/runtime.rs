@@ -322,6 +322,13 @@ impl Runtime {
         Ok(deleted)
     }
 
+    /// Забыть всю историю чата (вместе с картинками).
+    pub async fn wipe_chat(&self, chat: i64) -> anyhow::Result<usize> {
+        let (deleted, images) = self.db.run(move |c| msgs::delete_chat(c, chat)).await?;
+        self.remove_images(images).await;
+        Ok(deleted)
+    }
+
     /// Главный цикл: long polling до `shutdown`.
     pub async fn run(self: Arc<Self>) -> anyhow::Result<()> {
         if let Err(e) = self.bot.delete_webhook().await {

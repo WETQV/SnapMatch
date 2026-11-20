@@ -2,6 +2,8 @@
 //! цвет по смыслу, человеческие тексты, кастомные эмодзи. Callback-данные совместимы с 1.0.x
 //! (`menu:<раздел>:<действие>[:арг]`), так что кнопки в старых сообщениях продолжают работать.
 
+mod access_section;
+mod groups;
 pub mod prompt;
 pub mod theme;
 
@@ -38,6 +40,7 @@ enum Pending {
     PromptText,
     TemplateName,
     Param(&'static str),
+    Access(access_section::Input),
 }
 
 #[derive(Debug, Default)]
@@ -85,7 +88,18 @@ struct Ctx<'a> {
     group: bool,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    /// Тот же контекст с настройками, перечитанными после изменения.
+    fn fresh(&self) -> Ctx<'a> {
+        Ctx {
+            rt: self.rt,
+            settings: self.rt.settings(),
+            role: self.role,
+            user: self.user.clone(),
+            group: self.group,
+        }
+    }
+
     fn admin(&self) -> bool {
         self.role == Role::Admin
     }
@@ -176,6 +190,10 @@ fn main_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
         rows.push(vec![
             t.button("", "Промпт", "menu:prompt:open", Kind::Plain),
             t.button("", "Генерация", "menu:gen:open", Kind::Plain),
+        ]);
+        rows.push(vec![
+            t.button("users", "Группы", "menu:groups:open", Kind::Plain),
+            t.button("settings", "Доступ", "menu:access:open", Kind::Plain),
         ]);
         rows.push(vec![if paused {
             t.button(
@@ -1255,6 +1273,18 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             MenuState::lock(&rt.menu.pending).remove(&key);
             show(&c, chat_id, edit, None, |c, t| prompt::generation_screen(t, &c.settings)).await
         }
+        ("groups" | "group", _) => {
+            toast = groups::route(&c, chat_id, edit, section, action, arg).await?;
+            Ok(None)
+        }
+        ("access", _) => {
+            let (t, input) = access_section::route(&c, chat_id, edit, action, arg).await?;
+            toast = t;
+            if let Some(what) = input {
+                MenuState::lock(&rt.menu.pending).insert(key, Pending::Access(what));
+            }
+            Ok(None)
+        }
         ("users", "open" | "find_cancel") => {
             MenuState::lock(&rt.menu.user_filters).remove(&q.from.id);
             MenuState::lock(&rt.menu.pending).remove(&key);
@@ -1399,6 +1429,7 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
         Some(p @ (Pending::PromptText | Pending::TemplateName | Pending::Param(_))) => {
             return prompt_input(rt, m, from, p).await.map(|()| true);
         }
+        Some(Pending::Access(what)) => return access_input(rt, m, from, what).await.map(|()| true),
         None => return Ok(false),
     }
     let text = m.text.clone().unwrap_or_default();
@@ -1598,7 +1629,7 @@ async fn prompt_input(
                 }
             }
         }
-        Pending::EmojiPack | Pending::UserFind => Ok(()),
+        Pending::EmojiPack | Pending::UserFind | Pending::Access(_) => Ok(()),
     }
 }
 
@@ -1608,9 +1639,48 @@ pub mod test_hooks {
     use super::{MenuState, Pending};
     use crate::runtime::Runtime;
 
+    pub fn set_pending_admin_add(rt: &Runtime, user: i64, chat: i64) -> bool {
+        MenuState::lock(&rt.menu.pending)
+            .insert(
+                (user, chat),
+                Pending::Access(super::access_section::Input::Admin),
+            )
+            .is_none()
+    }
+
     pub fn set_pending_template_name(rt: &Runtime, user: i64, chat: i64) -> bool {
         MenuState::lock(&rt.menu.pending)
             .insert((user, chat), Pending::TemplateName)
             .is_none()
+    }
+}
+
+/// ID для раздела «Доступ», присланный текстом.
+async fn access_input(
+    rt: &Arc<Runtime>,
+    m: &Message,
+    from: &snapmatch_telegram::types::User,
+    what: access_section::Input,
+) -> anyhow::Result<()> {
+    let c = context(rt, from, m.chat.kind).await?;
+    if !c.admin() {
+        return Ok(());
+    }
+    match access_section::apply_input(&c, what, m.text.as_deref().unwrap_or("")) {
+        Ok(()) => {
+            let c = c.fresh();
+            let names = access_section::names(&c).await;
+            show_new(&c, m, from.id, |c, t| access_section::screen(c, t, &names)).await
+        }
+        Err(e) => {
+            MenuState::lock(&rt.menu.pending).insert((from.id, m.chat.id), Pending::Access(what));
+            rt.bot
+                .send_message(
+                    &SendMessage::new(m.chat.id, format!("{e} Попробуй ещё раз."))
+                        .reply_to(m.message_id),
+                )
+                .await?;
+            Ok(())
+        }
     }
 }
