@@ -140,10 +140,12 @@
     <span class="knob" style:left={`${(hsv.h / 360) * 100}%`} style:background={`hsl(${hsv.h} 100% 50%)`}></span>
   </div>
 
-  <div class="foot">
+  <div class="hexrow">
     <span class="preview" style:background={hex} aria-hidden="true"></span>
     <label class="sr-only" for="picker-hex">Цвет в HEX</label>
     <input id="picker-hex" class="mono" bind:value={hexText} oninput={typedHex} spellcheck="false" maxlength="7" autocomplete="off" />
+  </div>
+  <div class="foot">
     <button type="button" class="btn small" onclick={oncancel}>Отмена</button>
     <button type="button" class="btn small primary" onclick={() => oncommit(hex)}>Готово</button>
   </div>
@@ -151,7 +153,7 @@
 
 <style>
   .picker {
-    width: 260px; display: grid; gap: 12px; padding: 12px; outline: none;
+    width: 272px; display: grid; gap: 12px; padding: 12px; outline: none;
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
     border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble);
   }
@@ -172,7 +174,8 @@
   }
   .hue .knob { top: 50%; }
   .sv:focus-visible, .hue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .foot { display: flex; align-items: center; gap: 8px; }
+  .hexrow { display: flex; align-items: center; gap: 8px; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; }
   .preview { width: 28px; height: 28px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px var(--border); }
   input {
     width: 0; flex: 1; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
