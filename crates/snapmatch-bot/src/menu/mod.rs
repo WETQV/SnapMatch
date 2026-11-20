@@ -8,6 +8,7 @@ mod journal_section;
 mod mcp_section;
 pub mod prompt;
 pub mod theme;
+mod voice_section;
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -43,6 +44,7 @@ enum Pending {
     TemplateName,
     Param(&'static str),
     Access(access_section::Input),
+    Voice(voice_section::Input),
 }
 
 #[derive(Debug, Default)]
@@ -169,7 +171,11 @@ fn main_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
         ]);
         rows.push(vec![
             t.button("users", "Пользователи", "menu:users:open", Kind::Plain),
+            t.button("users", "Группы", "menu:groups:open", Kind::Plain),
+        ]);
+        rows.push(vec![
             t.button("mcp", "MCP", "menu:mcp:open", Kind::Plain),
+            t.button("voice", "Голос", "menu:voice:open", Kind::Plain),
         ]);
         rows.push(vec![
             t.button(
@@ -193,10 +199,12 @@ fn main_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
             t.button("", "Промпт", "menu:prompt:open", Kind::Plain),
             t.button("", "Генерация", "menu:gen:open", Kind::Plain),
         ]);
-        rows.push(vec![
-            t.button("users", "Группы", "menu:groups:open", Kind::Plain),
-            t.button("settings", "Доступ", "menu:access:open", Kind::Plain),
-        ]);
+        rows.push(vec![t.button(
+            "settings",
+            "Доступ",
+            "menu:access:open",
+            Kind::Plain,
+        )]);
         rows.push(vec![if paused {
             t.button(
                 "resume",
@@ -1289,6 +1297,14 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             let page = arg.parse().unwrap_or(0);
             show(&c, chat_id, edit, None, |_, t| journal_section::screen(t, all, page)).await
         }
+        ("voice", _) => {
+            let (t, input) = voice_section::route(&c, chat_id, edit, action, arg).await?;
+            toast = t;
+            if let Some(what) = input {
+                MenuState::lock(&rt.menu.pending).insert(key, Pending::Voice(what));
+            }
+            Ok(None)
+        }
         ("mcp", _) => {
             toast = mcp_section::route(&c, chat_id, edit, action, arg).await?;
             Ok(None)
@@ -1450,6 +1466,7 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
             return prompt_input(rt, m, from, p).await.map(|()| true);
         }
         Some(Pending::Access(what)) => return access_input(rt, m, from, what).await.map(|()| true),
+        Some(Pending::Voice(what)) => return voice_input(rt, m, from, what).await.map(|()| true),
         None => return Ok(false),
     }
     let text = m.text.clone().unwrap_or_default();
@@ -1649,7 +1666,7 @@ async fn prompt_input(
                 }
             }
         }
-        Pending::EmojiPack | Pending::UserFind | Pending::Access(_) => Ok(()),
+        Pending::EmojiPack | Pending::UserFind | Pending::Access(_) | Pending::Voice(_) => Ok(()),
     }
 }
 
@@ -1673,6 +1690,63 @@ pub mod test_hooks {
             .insert((user, chat), Pending::TemplateName)
             .is_none()
     }
+}
+
+/// Ввод для раздела «Голос». Сообщение с ключом удаляется сразу, до любых проверок.
+async fn voice_input(
+    rt: &Arc<Runtime>,
+    m: &Message,
+    from: &snapmatch_telegram::types::User,
+    what: voice_section::Input,
+) -> anyhow::Result<()> {
+    let secret = what == voice_section::Input::Key;
+    if secret && let Err(e) = rt.bot.delete_message(m.chat.id, m.message_id).await {
+        tracing::warn!(error = %e, "не удалось удалить сообщение с ключом");
+    }
+    let c = context(rt, from, m.chat.kind).await?;
+    if !c.admin() {
+        return Ok(());
+    }
+    if secret && c.group {
+        rt.bot
+            .send_message(&SendMessage::new(
+                m.chat.id,
+                "Ключи вводятся только в личке с ботом. Сообщение удалено — на всякий случай смените ключ.",
+            ))
+            .await?;
+        return Ok(());
+    }
+    // На удалённое сообщение нельзя ответить — новое меню без reply.
+    let reply_to = (!secret).then_some(m.message_id);
+    match voice_section::apply_input(&c, what, m.text.as_deref().unwrap_or("")) {
+        Ok(note) => {
+            let c = c.fresh();
+            rt.bot
+                .send_message(&SendMessage::new(m.chat.id, note))
+                .await?;
+            if let Some(id) = voice_section::show_main(&c, m.chat.id, None, reply_to).await? {
+                let previous = MenuState::lock(&rt.menu.sessions).insert(
+                    (from.id, m.chat.id),
+                    Session {
+                        message_id: id,
+                        touched: Instant::now(),
+                    },
+                );
+                if let Some(prev) = previous {
+                    let _ = rt.bot.delete_message(m.chat.id, prev.message_id).await;
+                }
+            }
+        }
+        Err(e) => {
+            MenuState::lock(&rt.menu.pending).insert((from.id, m.chat.id), Pending::Voice(what));
+            let mut msg = SendMessage::new(m.chat.id, format!("{e} Попробуй ещё раз."));
+            if let Some(id) = reply_to {
+                msg = msg.reply_to(id);
+            }
+            rt.bot.send_message(&msg).await?;
+        }
+    }
+    Ok(())
 }
 
 /// ID для раздела «Доступ», присланный текстом.

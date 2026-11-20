@@ -1029,3 +1029,47 @@ async fn voice_error_is_explained_and_logged() {
     assert_eq!(log[0].status, "error");
     assert!(log[0].error.contains("API-ключ"), "{}", log[0].error);
 }
+
+#[tokio::test]
+async fn admin_menu_voice_key_is_deleted_and_masked() {
+    let cmd = json!([{"type": "bot_command", "offset": 0, "length": 5}]);
+    let key = "gsk_SuperSecret1234567890wxyz";
+    let w = world_with(
+        json!([
+            {"update_id": 1, "message": text_msg(1, 7, "/menu", cmd)},
+            {"update_id": 2, "callback_query": callback("c1", 7, "menu:voice:open", 500)},
+            {"update_id": 3, "callback_query": callback("c2", 7, "menu:voice:engine:groq", 500)},
+            {"update_id": 4, "callback_query": callback("c3", 7, "menu:voice:input:key", 500)},
+            {"update_id": 5, "message": text_msg(42, 7, key, json!([]))},
+            {"update_id": 6, "callback_query": callback("c4", 7, "menu:voice:toggle", 500)},
+        ]),
+        |s| {
+            s.admin_telegram_ids = vec![7];
+            s.stt_engine = "vosk".into();
+        },
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        calls(tg, "/answerCallbackQuery").await.len() >= 4
+    })
+    .await;
+
+    let s = rt.settings();
+    assert_eq!(s.stt_engine, "groq");
+    assert_eq!(s.stt_groq_key.expose(), key);
+    assert!(s.stt_enabled);
+    let deleted = calls(&w.tg, "/deleteMessage").await;
+    assert!(deleted.iter().any(|d| d["message_id"] == 42), "{deleted:?}");
+
+    let mut outgoing = calls(&w.tg, "/sendMessage").await;
+    outgoing.extend(calls(&w.tg, "/editMessageText").await);
+    let all = serde_json::to_string(&outgoing).unwrap();
+    assert!(!all.contains("SuperSecret"), "ключ утёк в ответ бота");
+    assert!(all.contains("gsk…wxyz"), "маска показана");
+    assert!(all.contains("Vosk больше не поддерживается"), "старый vosk объяснён");
+
+    // На диске ключ зашифрован.
+    let raw = std::fs::read_to_string(w.data.settings_file()).unwrap();
+    assert!(!raw.contains("SuperSecret"));
+}
