@@ -199,6 +199,73 @@ pub fn online_count(c: &Connection, minutes: i64) -> rusqlite::Result<i64> {
     )
 }
 
+/// Порядок списка пользователей в админке.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sort {
+    /// Недавно активные сверху.
+    Activity,
+    /// Высокий приоритет сверху.
+    Priority,
+    Name,
+}
+
+impl Sort {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "priority" => Self::Priority,
+            "name" => Self::Name,
+            _ => Self::Activity,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Activity => "activity",
+            Self::Priority => "priority",
+            Self::Name => "name",
+        }
+    }
+}
+
+/// Пользователи с фильтром (подстрока в id, username, имени — без учёта регистра).
+pub fn list(c: &Connection, sort: Sort, query: &str) -> rusqlite::Result<Vec<User>> {
+    let needle = query.trim().to_lowercase();
+    let mut all: Vec<User> = all(c)?
+        .into_iter()
+        .filter(|u| {
+            needle.is_empty()
+                || [
+                    Some(u.telegram_id.to_string()),
+                    u.username.clone(),
+                    u.first_name.clone(),
+                    u.last_name.clone(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|f| f.to_lowercase().contains(&needle))
+        })
+        .collect();
+    match sort {
+        Sort::Activity => all.sort_by(|a, b| b.last_activity.cmp(&a.last_activity)),
+        Sort::Priority => all.sort_by(|a, b| {
+            b.priority
+                .cmp(&a.priority)
+                .then(b.last_activity.cmp(&a.last_activity))
+        }),
+        Sort::Name => all.sort_by_key(|u| u.display_name().to_lowercase()),
+    }
+    Ok(all)
+}
+
+/// Сколько сообщений написал пользователь и когда было первое (UTC из базы).
+pub fn message_stats(c: &Connection, user_id: i64) -> rusqlite::Result<(i64, Option<String>)> {
+    c.query_row(
+        "SELECT COUNT(*), MIN(timestamp) FROM messages WHERE user_id = ?1 AND role = 'user'",
+        [user_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,6 +314,26 @@ mod tests {
         c.execute("UPDATE users SET last_activity = '2020-01-01 00:00:00'", [])
             .unwrap();
         assert_eq!(online_count(&c, 2).unwrap(), 0);
+    }
+
+    #[test]
+    fn list_sort_and_filter() {
+        let c = test_db();
+        let a = ensure(&c, 1, Some("anya"), Some("Аня"), None).unwrap();
+        let b = ensure(&c, 2, Some("bob"), Some("Боб"), None).unwrap();
+        set_priority(&c, b.id, 5).unwrap();
+        c.execute(
+            "UPDATE users SET last_activity = '2026-01-01 00:00:00' WHERE id = ?1",
+            [b.id],
+        )
+        .unwrap();
+        let ids = |v: Vec<User>| v.iter().map(|u| u.telegram_id).collect::<Vec<_>>();
+        assert_eq!(ids(list(&c, Sort::Activity, "").unwrap()), [1, 2]);
+        assert_eq!(ids(list(&c, Sort::Priority, "").unwrap()), [2, 1]);
+        assert_eq!(ids(list(&c, Sort::Name, "").unwrap()), [1, 2]);
+        assert_eq!(ids(list(&c, Sort::Activity, "АН").unwrap()), [1]);
+        assert_eq!(ids(list(&c, Sort::Activity, "2").unwrap()), [2]);
+        let _ = a;
     }
 
     #[test]

@@ -30,6 +30,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("warning", "⚠️", "Предупреждение"),
     ("trash", "🧹", "Очистка"),
     ("user", "👤", "Пользователь"),
+    ("search", "🔎", "Поиск"),
+    ("next", "▶️", "Дальше"),
+    ("up", "⬆️", "Выше"),
+    ("down", "⬇️", "Ниже"),
+    ("ban", "🚫", "Блокировка"),
 ];
 
 /// Смысл кнопки → цвет.
@@ -147,6 +152,32 @@ pub fn duration(secs: u64) -> String {
         (0, 0, m) => format!("{m} мин"),
         (0, h, m) => format!("{h} ч {m} мин"),
         (d, h, _) => format!("{d} дн {h} ч"),
+    }
+}
+
+/// «5 мин назад», «вчера», «12 мар» для времени из базы (`local`: локальное или UTC).
+pub fn ago(stamp: Option<&str>, local: bool) -> String {
+    let Some(t) = stamp.and_then(snapmatch_core::store::parse_time) else {
+        return "давно".into();
+    };
+    let now = if local {
+        chrono::Local::now().naive_local()
+    } else {
+        chrono::Utc::now().naive_utc()
+    };
+    let mins = (now - t).num_minutes();
+    match mins {
+        i64::MIN..2 => "только что".into(),
+        2..60 => format!("{mins} мин назад"),
+        60..1440 => format!("{} ч назад", mins / 60),
+        1440..2880 => "вчера".into(),
+        _ => {
+            const MONTHS: [&str; 12] = [
+                "янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек",
+            ];
+            use chrono::Datelike as _;
+            format!("{} {}", t.day(), MONTHS[t.month0() as usize])
+        }
     }
 }
 

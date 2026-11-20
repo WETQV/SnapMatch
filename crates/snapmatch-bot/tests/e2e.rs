@@ -387,3 +387,121 @@ async fn emoji_pack_link_sets_custom_icons() {
         "{reply}"
     );
 }
+
+fn seed_users(w: &World, list: &[(i64, &str, i64)]) {
+    let (conn, _) = snapmatch_core::db::open(&w.data.resolve_relative("database.db")).unwrap();
+    for (id, name, prio) in list {
+        let u =
+            snapmatch_core::store::users::ensure(&conn, *id, Some(name), Some(name), None).unwrap();
+        snapmatch_core::store::users::set_priority(&conn, u.id, *prio).unwrap();
+    }
+}
+
+async fn user(rt: &Runtime, id: i64) -> snapmatch_core::store::users::User {
+    rt.db
+        .run(move |c| snapmatch_core::store::users::by_telegram_id(c, id))
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn users_card_ban_with_confirm_and_priority_cap() {
+    let w = world_with(
+        json!([
+            {"update_id": 1, "callback_query": callback("c1", 7, "menu:users:view:20", 500)},
+            {"update_id": 2, "callback_query": callback("c2", 7, "menu:users:ban_confirm:20", 500)},
+            {"update_id": 3, "callback_query": callback("c3", 7, "menu:users:ban:20", 500)},
+            {"update_id": 4, "callback_query": callback("c4", 7, "menu:users:prio_up:21", 500)},
+            {"update_id": 5, "callback_query": callback("c5", 7, "menu:users:ban:7", 500)},
+        ]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    seed_users(&w, &[(7, "admin", 0), (20, "anya", 0), (21, "vip", 99)]);
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        calls(tg, "/answerCallbackQuery").await.len() >= 5
+    })
+    .await;
+
+    let edits = calls(&w.tg, "/editMessageText").await;
+    assert!(
+        edits
+            .iter()
+            .any(|e| e["text"].as_str().unwrap().contains("Заблокировать anya?")),
+        "подтверждение показано"
+    );
+    assert!(user(&rt, 20).await.is_banned);
+    assert_eq!(
+        user(&rt, 21).await.priority,
+        99,
+        "выше 99 нельзя — иначе станет админом"
+    );
+    assert!(!user(&rt, 7).await.is_banned, "себя не заблокировать");
+    let answers: Vec<String> = calls(&w.tg, "/answerCallbackQuery")
+        .await
+        .iter()
+        .filter_map(|a| a["text"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        answers.iter().any(|a| a.contains("Себя и администраторов")),
+        "{answers:?}"
+    );
+}
+
+#[tokio::test]
+async fn users_find_by_text() {
+    let w = world_with(
+        json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:users:find", 500)}]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    seed_users(
+        &w,
+        &[
+            (7, "admin", 0),
+            (30, "kate", 0),
+            (31, "katya", 0),
+            (32, "bob", 0),
+        ],
+    );
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    let msg = serde_json::from_value(text_msg(2, 7, "kat", json!([]))).unwrap();
+    assert!(snapmatch_bot::menu::consume_input(&rt, &msg).await.unwrap());
+    let list = calls(&w.tg, "/sendMessage").await.last().unwrap().clone();
+    let buttons: Vec<String> = list["reply_markup"]["inline_keyboard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r.as_array().unwrap().clone())
+        .map(|b| b["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        buttons.iter().any(|b| b.contains("kate")) && buttons.iter().any(|b| b.contains("katya"))
+    );
+    assert!(!buttons.iter().any(|b| b.contains("bob")), "{buttons:?}");
+}
+
+#[tokio::test]
+async fn last_model_cannot_be_disabled() {
+    let w = world_with(
+        json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:models:toggle:0", 500)}]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    assert!(rt.settings().models[0].active);
+    assert_eq!(
+        calls(&w.tg, "/answerCallbackQuery").await[0]["text"],
+        "Нельзя выключить последнюю включённую модель."
+    );
+}

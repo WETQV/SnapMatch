@@ -19,7 +19,7 @@ use snapmatch_telegram::{SendMessage, TgError};
 use crate::access::{self, Role};
 use crate::format::escape;
 use crate::runtime::Runtime;
-use theme::{Kind, Theme, bar, compact, duration};
+use theme::{Kind, Theme, ago, bar, compact, duration};
 
 // ── сессии ──────────────────────────────────────────────────────────────
 
@@ -33,12 +33,15 @@ struct Session {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     EmojiPack,
+    UserFind,
 }
 
 #[derive(Debug, Default)]
 pub struct MenuState {
     sessions: Mutex<HashMap<(i64, i64), Session>>,
     pending: Mutex<HashMap<(i64, i64), Pending>>,
+    /// Поиск в списке пользователей: админ → строка.
+    user_filters: Mutex<HashMap<i64, String>>,
 }
 
 impl MenuState {
@@ -529,6 +532,310 @@ fn appearance_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
     }
 }
 
+const USERS_PER_PAGE: usize = 5;
+/// Приоритет ≥ 100 делает пользователя админом (так в 1.0.x), поэтому кнопками его
+/// можно поднять максимум до 99. В 1.0.x кнопка доводила до 100 и случайно выдавала админку.
+pub const MAX_MENU_PRIORITY: i64 = 99;
+
+fn users_screen(t: &Theme, users: &[User], page: usize, sort: users::Sort, query: &str) -> Screen {
+    let pages = users.len().div_ceil(USERS_PER_PAGE).max(1);
+    let page = page.min(pages - 1);
+    let mut lines = vec![format!(
+        "{} <b>Пользователи</b> · {}",
+        t.icon("users"),
+        users.len()
+    )];
+    if !query.is_empty() {
+        lines.push(format!("Поиск: «{}»", escape(query)));
+    }
+    if users.is_empty() {
+        lines.push(String::new());
+        lines.push("Никого не нашлось.".into());
+    }
+    let mut rows: Vec<Vec<InlineKeyboardButton>> = users
+        .iter()
+        .skip(page * USERS_PER_PAGE)
+        .take(USERS_PER_PAGE)
+        .map(|u| {
+            let mark = if u.is_banned { "🚫 " } else { "" };
+            let prio = if u.priority > 0 {
+                format!(" · ★{}", u.priority)
+            } else {
+                String::new()
+            };
+            let name: String = u.display_name().chars().take(26).collect();
+            vec![t.button(
+                "user",
+                &format!("{mark}{name}{prio}"),
+                format!("menu:users:view:{}", u.telegram_id),
+                Kind::Plain,
+            )]
+        })
+        .collect();
+    if pages > 1 {
+        lines.push(format!("Страница {} из {pages}", page + 1));
+        let mut nav_row = Vec::new();
+        if page > 0 {
+            nav_row.push(t.button(
+                "back",
+                "Назад",
+                format!("menu:users:page:{}:{}", page - 1, sort.as_str()),
+                Kind::Plain,
+            ));
+        }
+        if page + 1 < pages {
+            nav_row.push(t.button(
+                "next",
+                "Дальше",
+                format!("menu:users:page:{}:{}", page + 1, sort.as_str()),
+                Kind::Plain,
+            ));
+        }
+        rows.push(nav_row);
+    }
+    let sort_button = |s: users::Sort, label: &str| {
+        t.button(
+            "",
+            label,
+            format!("menu:users:sort:{}", s.as_str()),
+            if s == sort {
+                Kind::Primary
+            } else {
+                Kind::Plain
+            },
+        )
+    };
+    rows.push(vec![
+        sort_button(users::Sort::Activity, "Недавние"),
+        sort_button(users::Sort::Priority, "Приоритет"),
+        sort_button(users::Sort::Name, "По имени"),
+    ]);
+    rows.push(vec![if query.is_empty() {
+        t.button("search", "Найти", "menu:users:find", Kind::Plain)
+    } else {
+        t.button(
+            "search",
+            "Сбросить поиск",
+            "menu:users:find_cancel",
+            Kind::Plain,
+        )
+    }]);
+    rows.push(nav(t, "menu:root:open"));
+    Screen {
+        text: lines.join("\n"),
+        rows,
+    }
+}
+
+#[derive(Clone)]
+struct UserCard {
+    user: User,
+    messages: i64,
+    first_seen: Option<String>,
+    is_admin: bool,
+}
+
+fn user_card_screen(t: &Theme, card: &UserCard) -> Screen {
+    let u = &card.user;
+    let mut head = format!("{} <b>{}</b>", t.icon("user"), escape(&u.display_name()));
+    if let Some(name) = u.username.as_deref().filter(|n| !n.is_empty()) {
+        head.push_str(&format!(" · @{}", escape(name)));
+    }
+    let mut lines = vec![head];
+    let since = card.first_seen.as_deref().map_or_else(
+        || "ещё не писал".to_owned(),
+        |f| format!("первое сообщение {}", ago(Some(f), false)),
+    );
+    lines.push(format!(
+        "{since} · заходил {}",
+        ago(u.last_activity.as_deref(), true)
+    ));
+    lines.push(format!(
+        "Сообщений: {} · приоритет {}",
+        card.messages, u.priority
+    ));
+    lines.push(format!("ID: <code>{}</code>", u.telegram_id));
+    if card.is_admin {
+        lines.push("Администратор.".into());
+    }
+    if u.is_banned {
+        lines.push(format!(
+            "{} Заблокирован: бот ему не отвечает.",
+            t.icon("ban")
+        ));
+    }
+    let id = u.telegram_id;
+    let mut up = t.button(
+        "up",
+        "Приоритет",
+        format!("menu:users:prio_up:{id}"),
+        Kind::Plain,
+    );
+    if u.priority >= MAX_MENU_PRIORITY {
+        up = up.disabled();
+    }
+    let mut down = t.button(
+        "down",
+        "Приоритет",
+        format!("menu:users:prio_down:{id}"),
+        Kind::Plain,
+    );
+    if u.priority <= 0 {
+        down = down.disabled();
+    }
+    let ban = if u.is_banned {
+        t.button(
+            "on",
+            "Разблокировать",
+            format!("menu:users:ban:{id}"),
+            Kind::Positive,
+        )
+    } else if card.is_admin {
+        t.button(
+            "ban",
+            "Заблокировать",
+            format!("menu:users:ban_confirm:{id}"),
+            Kind::Danger,
+        )
+        .disabled()
+    } else {
+        t.button(
+            "ban",
+            "Заблокировать",
+            format!("menu:users:ban_confirm:{id}"),
+            Kind::Danger,
+        )
+    };
+    Screen {
+        text: lines.join("\n"),
+        rows: vec![
+            vec![up, down],
+            vec![t.button(
+                "history",
+                "Последние сообщения",
+                format!("menu:users:msgs:{id}"),
+                Kind::Plain,
+            )],
+            vec![ban],
+            nav(t, "menu:users:open"),
+        ],
+    }
+}
+
+fn user_messages_screen(
+    t: &Theme,
+    u: &User,
+    recent: &[snapmatch_core::store::messages::Message],
+) -> Screen {
+    let mut lines = vec![
+        format!(
+            "{} <b>{}</b> · последние сообщения",
+            t.icon("history"),
+            escape(&u.display_name())
+        ),
+        String::new(),
+    ];
+    if recent.is_empty() {
+        lines.push("Сообщений нет.".into());
+    }
+    for m in recent {
+        let who = if m.role == "assistant" {
+            "🤖"
+        } else {
+            "💬"
+        };
+        let text: String = m.content.replace('\n', " ").chars().take(120).collect();
+        lines.push(format!(
+            "{who} <i>{}</i>\n{}",
+            ago(m.timestamp.as_deref(), false),
+            escape(&text)
+        ));
+    }
+    Screen {
+        text: lines.join("\n"),
+        rows: vec![nav(t, &format!("menu:users:view:{}", u.telegram_id))],
+    }
+}
+
+fn ban_confirm_screen(t: &Theme, name: &str, target: i64) -> Screen {
+    Screen {
+        text: format!(
+            "{} <b>Заблокировать {}?</b>\nБот перестанет ему отвечать. Разблокировать можно в любой момент.",
+            t.icon("warning"),
+            escape(name)
+        ),
+        rows: vec![vec![
+            t.button(
+                "ban",
+                "Да, заблокировать",
+                format!("menu:users:ban:{target}"),
+                Kind::Danger,
+            ),
+            t.button(
+                "",
+                "Отмена",
+                format!("menu:users:view:{target}"),
+                Kind::Plain,
+            ),
+        ]],
+    }
+}
+
+fn find_screen(t: &Theme) -> Screen {
+    Screen {
+        text: format!(
+            "{} <b>Поиск</b>\nПришли следующим сообщением Telegram ID, @username или часть имени.",
+            t.icon("search")
+        ),
+        rows: vec![vec![t.button(
+            "",
+            "Отмена",
+            "menu:users:find_cancel",
+            Kind::Plain,
+        )]],
+    }
+}
+
+// ── данные для экранов ──────────────────────────────────────────────────
+
+async fn load_users(
+    rt: &Arc<Runtime>,
+    sort: users::Sort,
+    query: String,
+) -> anyhow::Result<Vec<User>> {
+    rt.db.run(move |c| users::list(c, sort, &query)).await
+}
+
+async fn load_card(
+    rt: &Arc<Runtime>,
+    settings: &Settings,
+    telegram_id: i64,
+) -> anyhow::Result<Option<UserCard>> {
+    let Some(user) = rt
+        .db
+        .run(move |c| users::by_telegram_id(c, telegram_id))
+        .await?
+    else {
+        return Ok(None);
+    };
+    let uid = user.id;
+    let (messages, first_seen) = rt.db.run(move |c| users::message_stats(c, uid)).await?;
+    let is_admin = access::is_admin(settings, Some(&user), user.telegram_id);
+    Ok(Some(UserCard {
+        user,
+        messages,
+        first_seen,
+        is_admin,
+    }))
+}
+
+fn user_filter(rt: &Runtime, admin: i64) -> String {
+    MenuState::lock(&rt.menu.user_filters)
+        .get(&admin)
+        .cloned()
+        .unwrap_or_default()
+}
+
 fn soon_screen(t: &Theme, section: &str) -> Screen {
     Screen {
         text: format!(
@@ -788,6 +1095,23 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             show(&c, chat_id, edit, None, user_settings_screen).await
         }
         ("user_settings", _) => show(&c, chat_id, edit, None, user_settings_screen).await,
+        ("models", "toggle")
+            if arg
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| c.settings.models.get(i))
+                .is_some_and(|m| m.active)
+                && c.settings.models.iter().filter(|m| m.active).count() <= 1 =>
+        {
+            rt.bot
+                .answer_callback_query(
+                    &q.id,
+                    Some("Нельзя выключить последнюю включённую модель."),
+                    true,
+                )
+                .await?;
+            return Ok(());
+        }
         ("models", "toggle") => {
             if let Ok(i) = arg.parse::<usize>() {
                 rt.update_settings(|s| {
@@ -838,6 +1162,118 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             show(&c, chat_id, edit, None, appearance_screen).await
         }
         ("appearance", _) => show(&c, chat_id, edit, None, appearance_screen).await,
+        ("users", "open" | "find_cancel") => {
+            MenuState::lock(&rt.menu.user_filters).remove(&q.from.id);
+            MenuState::lock(&rt.menu.pending).remove(&key);
+            let list = load_users(rt, users::Sort::Activity, String::new()).await?;
+            show(&c, chat_id, edit, None, |_, t| {
+                users_screen(t, &list, 0, users::Sort::Activity, "")
+            })
+            .await
+        }
+        ("users", "page" | "sort") => {
+            let (page, sort) = if action == "page" {
+                (
+                    arg.parse().unwrap_or(0),
+                    users::Sort::parse(parts.get(4).copied().unwrap_or("")),
+                )
+            } else {
+                (0, users::Sort::parse(arg))
+            };
+            let filter = user_filter(rt, q.from.id);
+            let list = load_users(rt, sort, filter.clone()).await?;
+            show(&c, chat_id, edit, None, |_, t| {
+                users_screen(t, &list, page, sort, &filter)
+            })
+            .await
+        }
+        ("users", "find") => {
+            MenuState::lock(&rt.menu.pending).insert(key, Pending::UserFind);
+            show(&c, chat_id, edit, None, |_, t| find_screen(t)).await
+        }
+        ("users", "view" | "msgs" | "ban_confirm" | "ban" | "prio_up" | "prio_down") => {
+            let Ok(target) = arg.parse::<i64>() else {
+                rt.bot
+                    .answer_callback_query(&q.id, Some("Некорректный ID."), true)
+                    .await?;
+                return Ok(());
+            };
+            let Some(card) = load_card(rt, &c.settings, target).await? else {
+                rt.bot
+                    .answer_callback_query(&q.id, Some("Пользователь не найден."), true)
+                    .await?;
+                return Ok(());
+            };
+            let uid = card.user.id;
+            match action {
+                "msgs" => {
+                    let filter = snapmatch_core::store::messages::HistoryFilter {
+                        user_id: Some(uid),
+                        ..Default::default()
+                    };
+                    let recent = rt
+                        .db
+                        .run(move |db| snapmatch_core::store::messages::active(db, &filter, 6))
+                        .await?;
+                    let user = card.user.clone();
+                    show(&c, chat_id, edit, None, |_, t| {
+                        user_messages_screen(t, &user, &recent)
+                    })
+                    .await
+                }
+                "ban_confirm" => {
+                    let name = card.user.display_name();
+                    show(&c, chat_id, edit, None, |_, t| {
+                        ban_confirm_screen(t, &name, target)
+                    })
+                    .await
+                }
+                "ban" | "prio_up" | "prio_down" => {
+                    let banning = action == "ban" && !card.user.is_banned;
+                    if banning && (target == q.from.id || card.is_admin) {
+                        rt.bot
+                            .answer_callback_query(
+                                &q.id,
+                                Some("Себя и администраторов заблокировать нельзя."),
+                                true,
+                            )
+                            .await?;
+                        return Ok(());
+                    }
+                    let (banned, priority) = (card.user.is_banned, card.user.priority);
+                    let act = action.to_owned();
+                    rt.db
+                        .run(move |db| match act.as_str() {
+                            "ban" => users::set_banned(db, uid, !banned),
+                            "prio_up" => users::set_priority(
+                                db,
+                                uid,
+                                (priority + 1).clamp(0, MAX_MENU_PRIORITY),
+                            ),
+                            _ => users::set_priority(
+                                db,
+                                uid,
+                                (priority - 1).clamp(0, MAX_MENU_PRIORITY),
+                            ),
+                        })
+                        .await?;
+                    tracing::info!(
+                        by = q.from.id,
+                        target,
+                        action,
+                        "пользователь изменён из меню"
+                    );
+                    toast = Some(match action {
+                        "ban" if banning => "Заблокирован".into(),
+                        "ban" => "Разблокирован".into(),
+                        _ => "Приоритет изменён".into(),
+                    });
+                    let fresh = load_card(rt, &c.settings, target).await?.unwrap_or(card);
+                    show(&c, chat_id, edit, None, |_, t| user_card_screen(t, &fresh)).await
+                }
+                _ => show(&c, chat_id, edit, None, |_, t| user_card_screen(t, &card)).await,
+            }
+        }
         (other, _) => {
             let name = match other {
                 "users" => "Пользователи",
@@ -864,9 +1300,11 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
     };
     let key = (from.id, m.chat.id);
     let pending = MenuState::lock(&rt.menu.pending).remove(&key);
-    let Some(Pending::EmojiPack) = pending else {
-        return Ok(false);
-    };
+    match pending {
+        Some(Pending::EmojiPack) => {}
+        Some(Pending::UserFind) => return find_user_input(rt, m, from).await.map(|()| true),
+        None => return Ok(false),
+    }
     let text = m.text.clone().unwrap_or_default();
     let name = text
         .trim()
@@ -920,4 +1358,54 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
         )))
         .await?;
     Ok(true)
+}
+
+/// Ответ на «Найти»: ID — сразу карточка, иначе — отфильтрованный список. Новое меню
+/// отправляется сообщением и становится текущим.
+async fn find_user_input(
+    rt: &Arc<Runtime>,
+    m: &Message,
+    from: &snapmatch_telegram::types::User,
+) -> anyhow::Result<()> {
+    let c = context(rt, from, m.chat.kind).await?;
+    if !c.admin() {
+        return Ok(());
+    }
+    let query = m
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('@')
+        .to_owned();
+    let card = match query.parse::<i64>() {
+        Ok(id) => load_card(rt, &c.settings, id).await?,
+        Err(_) => None,
+    };
+    let sent = if let Some(card) = card {
+        show(&c, m.chat.id, None, Some(m.message_id), |_, t| {
+            user_card_screen(t, &card)
+        })
+        .await?
+    } else {
+        MenuState::lock(&rt.menu.user_filters).insert(from.id, query.clone());
+        let list = load_users(rt, users::Sort::Activity, query.clone()).await?;
+        show(&c, m.chat.id, None, Some(m.message_id), |_, t| {
+            users_screen(t, &list, 0, users::Sort::Activity, &query)
+        })
+        .await?
+    };
+    if let Some(id) = sent {
+        let previous = MenuState::lock(&rt.menu.sessions).insert(
+            (from.id, m.chat.id),
+            Session {
+                message_id: id,
+                touched: Instant::now(),
+            },
+        );
+        if let Some(prev) = previous {
+            let _ = rt.bot.delete_message(m.chat.id, prev.message_id).await;
+        }
+    }
+    Ok(())
 }
