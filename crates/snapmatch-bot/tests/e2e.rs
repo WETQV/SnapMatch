@@ -1067,7 +1067,10 @@ async fn admin_menu_voice_key_is_deleted_and_masked() {
     let all = serde_json::to_string(&outgoing).unwrap();
     assert!(!all.contains("SuperSecret"), "ключ утёк в ответ бота");
     assert!(all.contains("gsk…wxyz"), "маска показана");
-    assert!(all.contains("Vosk больше не поддерживается"), "старый vosk объяснён");
+    assert!(
+        all.contains("Vosk больше не поддерживается"),
+        "старый vosk объяснён"
+    );
 
     // На диске ключ зашифрован.
     let raw = std::fs::read_to_string(w.data.settings_file()).unwrap();

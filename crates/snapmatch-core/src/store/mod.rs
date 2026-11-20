@@ -6,6 +6,7 @@
 
 pub mod mcp;
 pub mod messages;
+pub mod secretary;
 pub mod users;
 pub mod voice;
 
