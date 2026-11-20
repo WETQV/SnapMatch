@@ -7,6 +7,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+regex = { workspace = true }
+reqwest = { workspace = true }
+rmcp = { version = "3.10", default-features = false, features = ["client", "transport-child-process", "which-command", "transport-streamable-http-client-reqwest", "reqwest-tls-no-provider"] }
+serde_json = { workspace = true }
+snapmatch-core = { workspace = true }
+snapmatch-llm = { workspace = true }
+process-wrap = { version = "10", features = ["tokio1"] }
+tokio = { workspace = true, features = ["process", "io-util"] }
+tracing = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

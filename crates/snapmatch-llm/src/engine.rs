@@ -38,6 +38,13 @@ pub struct RequestContext {
     pub chat_type: Option<String>,
     /// `normal` или `secretary`.
     pub source_mode: String,
+    pub is_admin: bool,
+    /// Текст вопроса (для подбора инструментов).
+    pub query_text: String,
+    /// Последние реплики диалога (для уточнений вроде «а завтра?»).
+    pub recent_context: String,
+    /// Явно разрешённые MCP (`сервер` или `сервер__инструмент`); пусто — по правилам доступа.
+    pub allowed_mcp: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

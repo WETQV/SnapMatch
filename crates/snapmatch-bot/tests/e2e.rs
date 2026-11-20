@@ -737,10 +737,175 @@ async fn access_admins_and_bot_policy() {
 #[tokio::test]
 async fn journal_shows_problems() {
     use snapmatch_bot::journal::{Entry, JOURNAL};
-    JOURNAL.push(Entry { time: "12:00:00".into(), date: "20.11".into(), level: tracing::Level::ERROR, text: "модель m недоступна <тест>".into() });
-    let w = world_with(json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:logs:open", 500)}]), |s| s.admin_telegram_ids = vec![7]).await;
+    JOURNAL.push(Entry {
+        time: "12:00:00".into(),
+        date: "20.11".into(),
+        level: tracing::Level::ERROR,
+        text: "модель m недоступна <тест>".into(),
+    });
+    let w = world_with(
+        json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:logs:open", 500)}]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
     let tg = &w.tg;
-    run_until(&w, async || !calls(tg, "/answerCallbackQuery").await.is_empty()).await;
-    let text = calls(&w.tg, "/editMessageText").await[0]["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("только проблемы") && text.contains("🔴") && text.contains("модель m недоступна &lt;тест&gt;"), "{text}");
+    run_until(&w, async || {
+        !calls(tg, "/answerCallbackQuery").await.is_empty()
+    })
+    .await;
+    let text = calls(&w.tg, "/editMessageText").await[0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        text.contains("только проблемы")
+            && text.contains("🔴")
+            && text.contains("модель m недоступна &lt;тест&gt;"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn model_calls_mcp_tool() {
+    let python = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !python {
+        return;
+    }
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../snapmatch-mcp/tests/fixtures/echo_server.py"
+    );
+    let w = world_with(
+        json!([{"update_id": 1, "message": text_msg(1, 7, "повтори hi", json!([]))}]),
+        |s| {
+            s.admin_telegram_ids = vec![7];
+            s.mcp.enabled = true;
+            s.mcp.servers = vec![json!({
+                "name": "echo", "enabled": true, "command": "python3", "args": [script],
+                "tools": [{"name": "echo", "description": "Повторяет текст",
+                    "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}}}]
+            })];
+        },
+    )
+    .await;
+    Mock::given(path_regex("chat/completions$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"choices": [{"message": {
+            "content": null,
+            "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "echo__echo", "arguments": "{\"text\": \"hi\"}"}}]
+        }}]})))
+        .with_priority(1)
+        .up_to_n_times(1)
+        .mount(&w.llm)
+        .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+
+    let reqs = w.llm.received_requests().await.unwrap();
+    assert_eq!(
+        reqs.len(),
+        2,
+        "запрос с инструментами и запрос с результатом"
+    );
+    let first: Value = reqs[0].body_json().unwrap();
+    assert_eq!(first["tools"][0]["function"]["name"], "echo__echo");
+    let second: Value = reqs[1].body_json().unwrap();
+    let tool_msg = second["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .cloned()
+        .unwrap();
+    assert_eq!(tool_msg["content"], "эхо: hi");
+    assert_eq!(tool_msg["tool_call_id"], "call_1");
+    assert_eq!(sent(&w.tg).await[0]["text"], "Привет, Аня!");
+
+    // Аудит пишется в фоне.
+    let mut audited = Vec::new();
+    for _ in 0..20 {
+        audited = rt
+            .db
+            .run(|c| snapmatch_core::store::mcp::recent_calls(c, 10))
+            .await
+            .unwrap();
+        if !audited.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(audited.len(), 1);
+    assert_eq!(
+        (audited[0].tool.as_str(), audited[0].status.as_str()),
+        ("echo", "completed")
+    );
+}
+
+#[tokio::test]
+async fn admin_menu_mcp_section() {
+    let python = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !python {
+        return;
+    }
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../snapmatch-mcp/tests/fixtures/echo_server.py"
+    );
+    let cmd = json!([{"type": "bot_command", "offset": 0, "length": 5}]);
+    let w = world_with(
+        json!([
+            {"update_id": 1, "message": text_msg(1, 7, "/menu", cmd)},
+            {"update_id": 2, "callback_query": callback("c1", 7, "menu:mcp:open", 500)},
+            {"update_id": 3, "callback_query": callback("c2", 7, "menu:mcp:refresh:0", 500)},
+            {"update_id": 4, "callback_query": callback("c3", 7, "menu:mcp:access:0.group", 500)},
+            {"update_id": 5, "callback_query": callback("c4", 7, "menu:mcp:confirm:0.1", 500)},
+            {"update_id": 6, "callback_query": callback("c5", 7, "menu:mcp:audit", 500)},
+        ]),
+        |s| {
+            s.admin_telegram_ids = vec![7];
+            s.mcp.enabled = true;
+            s.mcp.servers = vec![json!({
+                "name": "echo", "enabled": true, "command": "python3", "args": [script],
+                "env": {"API_TOKEN": "секрет"}
+            })];
+        },
+    )
+    .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        calls(tg, "/answerCallbackQuery").await.len() >= 5
+    })
+    .await;
+
+    let edits = calls(&w.tg, "/editMessageText").await;
+    let texts: Vec<&str> = edits.iter().filter_map(|e| e["text"].as_str()).collect();
+    assert!(texts.iter().any(|t| t.contains("<b>MCP</b>")), "{texts:#?}");
+    assert!(
+        texts.iter().all(|t| !t.contains("секрет")),
+        "секрет из env не показывается"
+    );
+    assert!(texts.iter().any(|t| t.contains("API_TOKEN=********")));
+    let toasts: Vec<String> = calls(&w.tg, "/answerCallbackQuery")
+        .await
+        .iter()
+        .filter_map(|c| c["text"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        toasts.iter().any(|t| t == "Подключён, инструментов: 4"),
+        "{toasts:?}"
+    );
+
+    let s = rt.settings();
+    let server = &s.mcp.servers[0];
+    assert_eq!(server["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(server["access"]["group"], true);
+    // delete_all пришёл с destructiveHint → подтверждение; кнопка его сняла.
+    assert_eq!(server["tools"][1]["name"], "delete_all");
+    assert_eq!(server["tools"][1]["requires_confirmation"], false);
+    assert!(texts.iter().any(|t| t.contains("вызовы и отказы")));
 }

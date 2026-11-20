@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 snapmatch-core = { path = "crates/snapmatch-core" }
 snapmatch-llm = { path = "crates/snapmatch-llm" }
+snapmatch-mcp = { path = "crates/snapmatch-mcp" }
 snapmatch-telegram = { path = "crates/snapmatch-telegram" }
 
 anyhow = "1"

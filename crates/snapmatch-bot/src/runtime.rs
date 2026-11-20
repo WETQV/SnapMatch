@@ -12,11 +12,13 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use snapmatch_core::paths::DataDir;
 use snapmatch_core::settings::{Settings, SettingsStore};
+use snapmatch_core::store::mcp as mcp_store;
 use snapmatch_core::store::messages::{self as msgs, HistoryFilter, NewMessage};
 use snapmatch_core::store::users::{self, User};
-use snapmatch_llm::engine::{Engine, NoTools, UsageSink};
+use snapmatch_llm::engine::{Engine, RequestContext, ToolHost, UsageSink};
 use snapmatch_llm::pool::{Lease, ModelPool, Requirements};
 use snapmatch_llm::tokens::{Heuristic, count_message_tokens};
+use snapmatch_mcp::{AuditEvent, McpHost};
 use snapmatch_telegram::types::{ChatMemberUpdated, ChatType, ContentKind, Message, UpdateKind};
 use snapmatch_telegram::{Bot, TgError};
 use tokio_util::sync::CancellationToken;
@@ -99,6 +101,63 @@ impl UsageSink for UsageRecorder {
     }
 }
 
+/// Аудит MCP в базу (`mcp_tool_calls`, `mcp_access_audit`, `mcp_server_status`).
+struct McpAudit {
+    db: Db,
+    calls: mcp_store::Retention,
+    denials: mcp_store::Retention,
+}
+
+impl snapmatch_mcp::Audit for McpAudit {
+    fn record(&self, event: AuditEvent) {
+        let (db, calls, denials) = (self.db.clone(), self.calls, self.denials);
+        tokio::spawn(async move {
+            let r = db
+                .run(move |c| match &event {
+                    AuditEvent::Call {
+                        server,
+                        tool,
+                        actor,
+                        status,
+                        arguments_summary,
+                        result_preview,
+                        error,
+                        duration_ms,
+                    } => mcp_store::add_tool_call(
+                        c,
+                        &mcp_store::ToolCallRecord {
+                            server,
+                            tool,
+                            actor,
+                            status,
+                            arguments_summary: arguments_summary.clone(),
+                            result_preview,
+                            error,
+                            duration_ms: Some(*duration_ms),
+                        },
+                        calls,
+                    ),
+                    AuditEvent::Denied {
+                        server,
+                        tool,
+                        actor,
+                        reason,
+                    } => mcp_store::add_access_denied(c, server, tool, actor, reason, denials),
+                    AuditEvent::Status {
+                        server,
+                        status,
+                        details,
+                        tools,
+                    } => mcp_store::upsert_server_status(c, server, status, details, *tools),
+                })
+                .await;
+            if let Err(e) = r {
+                tracing::warn!(error = %e, "аудит MCP не записан");
+            }
+        });
+    }
+}
+
 // ── запрос в очереди ────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
@@ -128,6 +187,8 @@ pub struct Runtime {
     pool: RwLock<ModelPool>,
     http: reqwest::Client,
     pub engine: Arc<Engine>,
+    pub mcp: Arc<McpHost>,
+    settings_write: Mutex<()>,
     pub scheduler: Arc<Scheduler<Request>>,
     pub stops: StopButtons,
     pub stats: Arc<Stats>,
@@ -194,15 +255,32 @@ impl Runtime {
         }
         tracing::info!(models = ?pool.model_ids(), strategy = %settings.load_balancing_strategy, "модели готовы");
         let stats = Arc::new(Stats::default());
+        let r = &settings.audit_retention;
+        let mcp = Arc::new(McpHost::new(
+            &settings,
+            http.clone(),
+            Arc::new(McpAudit {
+                db: db.clone(),
+                calls: mcp_store::Retention {
+                    days: r.mcp_tool_calls_days,
+                    max_rows: r.mcp_tool_calls_max,
+                },
+                denials: mcp_store::Retention {
+                    days: r.mcp_access_audit_days,
+                    max_rows: r.mcp_access_audit_max,
+                },
+            }),
+            dir.root().to_path_buf(),
+        ));
         let engine = Arc::new(Engine::new(
-            Arc::new(NoTools),
+            Arc::clone(&mcp) as Arc<dyn ToolHost>,
             Arc::new(UsageRecorder {
                 db: db.clone(),
                 stats: Arc::clone(&stats),
             }),
             Arc::new(Heuristic),
         ));
-        Ok(Arc::new(Self {
+        let rt = Arc::new(Self {
             bot,
             identity,
             db,
@@ -211,6 +289,8 @@ impl Runtime {
             pool: RwLock::new(pool),
             http,
             engine,
+            mcp,
+            settings_write: Mutex::new(()),
             scheduler: Scheduler::new(),
             stops: StopButtons::default(),
             stats,
@@ -220,7 +300,9 @@ impl Runtime {
             custom_emoji_failed_at: Mutex::new(None),
             menu: crate::menu::MenuState::default(),
             chat_queues: Mutex::new(HashMap::new()),
-        }))
+        });
+        rt.mcp.auto_start();
+        Ok(rt)
     }
 
     pub fn settings(&self) -> Arc<Settings> {
@@ -255,6 +337,7 @@ impl Runtime {
             .settings
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(settings);
+        self.mcp.reload(&self.settings());
         self.engine.reset();
         self.scheduler.kick();
         Ok(ids)
@@ -281,6 +364,7 @@ impl Runtime {
     /// Перечитать настройки с диска (их сохранил кто-то другой, например шаблоны промпта).
     pub fn refresh_settings(&self) -> anyhow::Result<()> {
         let (settings, _) = SettingsStore::open(self.data_dir.clone())?.load()?;
+        self.mcp.reload(&settings);
         *self
             .settings
             .write()
@@ -290,10 +374,16 @@ impl Runtime {
 
     /// Изменить и сохранить настройки (из меню). Модели не пересоздаются — для этого [`Self::reload`].
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> anyhow::Result<Arc<Settings>> {
+        // Прочитать → изменить → записать под замком, иначе параллельные правки теряются.
+        let _write = self
+            .settings_write
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let store = SettingsStore::open(self.data_dir.clone())?;
         let (mut settings, _) = store.load()?;
         f(&mut settings);
         store.save(&settings)?;
+        self.mcp.reload(&settings);
         let settings = Arc::new(settings);
         *self
             .settings
@@ -373,6 +463,7 @@ impl Runtime {
             }
         }
         scheduler.abort();
+        self.mcp.stop_all().await;
         tracing::info!("бот остановлен");
         Ok(())
     }
@@ -383,6 +474,8 @@ impl Runtime {
     fn dispatch(self: &Arc<Self>, update: UpdateKind) {
         let chat = match &update {
             UpdateKind::Message(m) | UpdateKind::EditedMessage(m) => Some(m.chat.id),
+            // Кнопки меню — в той же очереди: два быстрых нажатия выполняются по порядку.
+            UpdateKind::CallbackQuery(q) => q.origin().map(|(chat, _)| chat),
             _ => None,
         };
         let Some(chat) = chat else {
@@ -1327,8 +1420,22 @@ impl Runtime {
             enabled: settings.format_markdown || settings.format_html,
             rich: settings.rich_messages.clone(),
         };
-        let use_stream =
-            settings.stream_mode && target.private && target.business_connection_id.is_none();
+        let tool_ctx = RequestContext {
+            actor_telegram_id: Some(req.user.telegram_id),
+            chat_id: Some(chat),
+            chat_type: Some(if is_group { "group" } else { "private" }.to_owned()),
+            source_mode: "normal".to_owned(),
+            is_admin: access::is_admin(&settings, Some(&req.user), req.user.telegram_id),
+            query_text: req.text.clone(),
+            recent_context: recent_text(&prepared, 6),
+            allowed_mcp: Vec::new(),
+        };
+        // Стрим идёт без инструментов: если модели есть что вызвать — обычный ответ.
+        let has_tools = !self.mcp.openai_tools(&tool_ctx).is_empty();
+        let use_stream = settings.stream_mode
+            && !has_tools
+            && target.private
+            && target.business_connection_id.is_none();
         let answer = if use_stream {
             let draft_id = i64::from(chrono::Utc::now().timestamp_subsec_nanos()).max(1);
             let stop = self.stops.register(chat, draft_id);
@@ -1350,12 +1457,12 @@ impl Runtime {
                 Ok(text) => Some(text),
                 Err(e) => {
                     tracing::warn!(error = %e, "стриминг не удался, обычный запрос");
-                    self.respond_plain(&lease, prepared, &settings, target, &formatting)
+                    self.respond_plain(&lease, prepared, &settings, target, &formatting, &tool_ctx)
                         .await?
                 }
             }
         } else {
-            self.respond_plain(&lease, prepared, &settings, target, &formatting)
+            self.respond_plain(&lease, prepared, &settings, target, &formatting, &tool_ctx)
                 .await?
         };
 
@@ -1401,8 +1508,13 @@ impl Runtime {
         settings: &Settings,
         target: &Target,
         formatting: &Formatting,
+        ctx: &RequestContext,
     ) -> anyhow::Result<Option<String>> {
-        match self.engine.respond(lease, prepared, settings, None).await {
+        match self
+            .engine
+            .respond(lease, prepared, settings, Some(ctx))
+            .await
+        {
             Ok(text) => {
                 reply::send_answer(&self.bot, target, &text, formatting).await?;
                 Ok(Some(text))
@@ -1448,4 +1560,24 @@ impl queue::Handler<Request> for QueueHandler {
     fn pool(&self) -> ModelPool {
         self.0.pool()
     }
+}
+
+/// Последние реплики (текстом) — чтобы понять уточнения вроде «а завтра?».
+fn recent_text(messages: &[Value], n: usize) -> String {
+    let start = messages.len().saturating_sub(n);
+    messages[start..]
+        .iter()
+        .filter_map(|m| match &m["content"] {
+            Value::String(t) => Some(t.clone()),
+            Value::Array(parts) => Some(
+                parts
+                    .iter()
+                    .filter_map(|p| p["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

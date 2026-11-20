@@ -5,6 +5,7 @@
 mod access_section;
 mod groups;
 mod journal_section;
+mod mcp_section;
 pub mod prompt;
 pub mod theme;
 
@@ -1287,6 +1288,10 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             let all = action == "all" || section == "actions";
             let page = arg.parse().unwrap_or(0);
             show(&c, chat_id, edit, None, |_, t| journal_section::screen(t, all, page)).await
+        }
+        ("mcp", _) => {
+            toast = mcp_section::route(&c, chat_id, edit, action, arg).await?;
+            Ok(None)
         }
         ("groups" | "group", _) => {
             toast = groups::route(&c, chat_id, edit, section, action, arg).await?;
