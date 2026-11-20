@@ -406,6 +406,27 @@ struct JournalView {
     warnings: usize,
 }
 
+/// Папка с файлами логов.
+#[tauri::command]
+fn logs_dir(app: State<'_, App>) -> String {
+    app.dir.root().join("logs").display().to_string()
+}
+
+/// Открыть папку логов в файловом менеджере системы.
+#[tauri::command]
+fn open_logs_dir(app: State<'_, App>) -> Result<(), String> {
+    let dir = app.dir.root().join("logs");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let program = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program).arg(&dir).spawn().map(|_| ()).map_err(|e| format!("Не удалось открыть папку: {e}"))
+}
+
 /// Последние события работы (новые первыми). `all: false` — только ошибки и предупреждения.
 #[tauri::command]
 fn journal(all: bool) -> JournalView {
@@ -433,26 +454,16 @@ fn journal(all: bool) -> JournalView {
 }
 
 fn main() {
-    {
-        use tracing_subscriber::layer::SubscriberExt as _;
-        use tracing_subscriber::util::SubscriberInitExt as _;
-        // Журнал в памяти для раздела «Журнал» (тот же, что у меню в Telegram).
-        tracing_subscriber::registry()
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_writer(std::io::stderr)
-                    .with_target(false),
-            )
-            .with(snapmatch_bot::journal::JournalLayer)
-            .init();
-    }
     let dir = match DataDir::resolve() {
         Ok(d) => d,
         Err(e) => {
-            tracing::error!(error = %e, "не удалось определить каталог данных");
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr(), "не удалось определить каталог данных: {e}");
             std::process::exit(1);
         }
     };
+    // Логи: файлы в <данные>/logs (14 дней), консоль и журнал в памяти для раздела «Журнал».
+    let _log_guard = snapmatch_bot::journal::init_logging(&dir.root().join("logs"));
     let result = tauri::Builder::default()
         .manage(App {
             dir,
@@ -507,6 +518,8 @@ fn main() {
             secretary::clear_secretary_history,
             secretary::resolve_pending,
             journal,
+            logs_dir,
+            open_logs_dir,
             settings_ui::app_settings,
             settings_ui::set_setting
         ])

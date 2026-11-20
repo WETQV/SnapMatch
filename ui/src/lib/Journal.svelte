@@ -8,6 +8,8 @@
   let loadError = $state<string | null>(null);
   let all = $state(false);
   let query = $state("");
+  let logsDir = $state<string | null>(null);
+  let openError = $state<string | null>(null);
 
   async function load(): Promise<void> {
     try {
@@ -21,6 +23,7 @@
   onMount(() => {
     if (!inApp) return;
     void load();
+    api.logsDir().then((d) => (logsDir = d), () => {});
     // Журнал живой, пока раздел открыт.
     const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
@@ -54,7 +57,15 @@
     <p class="muted">Загружаю журнал…</p>
   {:else}
     <section class="panel fill">
-      <p class="note">В памяти последние 500 событий с момента запуска приложения: ошибок {data.errors}, предупреждений {data.warnings}.</p>
+      <p class="note">Здесь последние 500 событий с момента запуска: ошибок {data.errors}, предупреждений {data.warnings}. Полные логи за 14 дней лежат в файлах.</p>
+      {#if logsDir}
+        <div class="files">
+          <span class="mono path">{logsDir}</span>
+          <button type="button" class="btn small" onclick={() => api.openLogsDir().then(() => (openError = null), (e) => (openError = String(e)))}>Открыть папку</button>
+          <button type="button" class="btn small" onclick={() => navigator.clipboard?.writeText(logsDir ?? "").catch(() => {})}>Копировать путь</button>
+        </div>
+        {#if openError}<p class="problem">{openError}</p>{/if}
+      {/if}
       {#if shown.length === 0}
         <p class="muted">{needle ? "Ничего не нашлось." : all ? "Событий пока нет." : "Проблем нет."}</p>
       {:else}
@@ -87,6 +98,9 @@
   .search:focus { border-color: var(--accent); }
   .problem { color: var(--error); }
   .note { font-size: 13px; color: var(--muted); }
+  .files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; flex: 1; min-width: 0; }
+  .btn.small { min-height: 36px; padding: 6px 14px; font-size: 13px; }
   section { display: grid; gap: 12px; }
   .entries { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; }
   .entries li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 6px; font-size: 13px; }

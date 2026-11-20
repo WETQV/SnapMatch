@@ -21,18 +21,6 @@ use snapmatch_core::settings::{Settings, SettingsStore};
 const USAGE: &str = "использование: snapmatch-headless [--data-dir DIR] <check|upgrade|run|ask [--model ID] [--no-stream] ТЕКСТ|version>";
 
 fn main() -> ExitCode {
-    {
-        use tracing_subscriber::layer::SubscriberExt as _;
-        use tracing_subscriber::util::SubscriberInitExt as _;
-        tracing_subscriber::registry()
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_writer(std::io::stderr)
-                    .with_target(false),
-            )
-            .with(snapmatch_bot::journal::JournalLayer)
-            .init();
-    }
     match run() {
         Ok(code) => code,
         Err(e) => {
@@ -63,6 +51,14 @@ fn run() -> anyhow::Result<ExitCode> {
         }
     }
 
+    // Для разовых команд — только консоль; для `run` — ещё и файлы (см. ниже).
+    if command.as_deref() != Some("run") {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+        tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_target(false))
+            .init();
+    }
     let mut out = std::io::stdout().lock();
     let dir = match data_dir {
         Some(path) => DataDir::at(path),
@@ -73,6 +69,8 @@ fn run() -> anyhow::Result<ExitCode> {
         Some("check") => return check(&mut out, dir),
         Some("upgrade") => upgrade(&mut out, dir)?,
         Some("run") => {
+            // Бот без окна: логи в файлы <данные>/logs, как у приложения.
+            let _log_guard = snapmatch_bot::journal::init_logging(&dir.root().join("logs"));
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;

@@ -310,6 +310,8 @@ export const api = {
   clearSecretaryHistory: (owner: number) => call<SecretaryOwnerView>("clear_secretary_history", { owner }),
   resolvePending: (owner: number, id: number, send: boolean) => call<SecretaryOwnerView>("resolve_pending", { owner, id, send }),
   journal: (all: boolean) => call<JournalView>("journal", { all }),
+  logsDir: () => call<string>("logs_dir"),
+  openLogsDir: () => call<void>("open_logs_dir"),
   appSettings: () => call<AppSettings>("app_settings"),
   setSetting: (key: string, value: unknown) => call<AppSettings>("set_setting", { key, value }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
