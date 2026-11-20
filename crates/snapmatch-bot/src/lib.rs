@@ -13,3 +13,4 @@ pub mod queue;
 pub mod reply;
 pub mod rich;
 pub mod runtime;
+pub mod secretary;

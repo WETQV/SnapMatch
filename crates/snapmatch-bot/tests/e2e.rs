@@ -1076,3 +1076,181 @@ async fn admin_menu_voice_key_is_deleted_and_masked() {
     let raw = std::fs::read_to_string(w.data.settings_file()).unwrap();
     assert!(!raw.contains("SuperSecret"));
 }
+
+// ── секретарь (Telegram Business) ───────────────────────────────────────
+
+use snapmatch_core::store::secretary as sec;
+
+/// Профиль владельца 7, подключение `bc1`, без задержки накопления.
+fn seed_secretary(w: &World, mode: &str) {
+    let (conn, _) = snapmatch_core::db::open(&w.data.resolve_relative("database.db")).unwrap();
+    let mut p = sec::Profile::new(7);
+    p.enabled = true;
+    p.business_connection_id = Some("bc1".into());
+    p.owner_display_name = Some("Ветка".into());
+    p.response_mode = mode.into();
+    p.system_prompt = "Ты секретарь {{owner_name}}. Собеседник: {{counterparty_name}}.".into();
+    p.default_delay_seconds = 0.0;
+    p.burst_window_seconds = 0.0;
+    sec::save_profile(&conn, &p).unwrap();
+}
+
+fn business_msg(id: i64, from: i64, name: &str, text: &str) -> Value {
+    json!({"message_id": id, "date": now(), "business_connection_id": "bc1",
+        "chat": {"id": 55, "type": "private"},
+        "from": {"id": from, "is_bot": false, "first_name": name}, "text": text})
+}
+
+async fn secretary_events(rt: &Runtime) -> Vec<String> {
+    rt.db
+        .run(|c| sec::events(c, Some(7), 50))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.status)
+        .collect()
+}
+
+#[tokio::test]
+async fn secretary_auto_reply_goes_through_business_connection() {
+    let w = world(json!([{"update_id": 1, "business_message": business_msg(1, 55, "Аня", "Привет, Ветка дома?")}])).await;
+    seed_secretary(&w, "auto");
+    Mock::given(path_regex("readBusinessMessage$"))
+        .respond_with(ok(json!(true)))
+        .mount(&w.tg)
+        .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+
+    let out = sent(&w.tg).await;
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(out[0]["chat_id"], 55);
+    assert_eq!(out[0]["business_connection_id"], "bc1");
+    assert_eq!(out[0]["text"], "Привет, Аня!");
+    assert_eq!(calls(&w.tg, "/readBusinessMessage").await.len(), 1);
+
+    let model: Value = w.llm.received_requests().await.unwrap()[0]
+        .body_json()
+        .unwrap();
+    let system = model["messages"][0]["content"].as_str().unwrap();
+    assert!(
+        system.contains("Ты секретарь Ветка. Собеседник: Аня."),
+        "{system}"
+    );
+
+    let history = rt
+        .db
+        .run(|c| {
+            messages::active(
+                c,
+                &HistoryFilter {
+                    chat_id: Some(55),
+                    source_mode: Some("secretary".into()),
+                    secretary_owner_telegram_id: Some(7),
+                    ..Default::default()
+                },
+                10,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(history.len(), 2, "вопрос и ответ в истории секретаря");
+    let ev = secretary_events(&rt).await;
+    assert!(ev.contains(&"sent".to_owned()), "{ev:?}");
+    assert!(ev.contains(&"read".to_owned()));
+}
+
+#[tokio::test]
+async fn secretary_confirm_mode_asks_owner_and_sends_on_button() {
+    let w = world(json!([{"update_id": 1, "business_message": business_msg(1, 55, "Аня", "Когда встречаемся?")}])).await;
+    seed_secretary(&w, "confirm");
+    Mock::given(path_regex("readBusinessMessage$"))
+        .respond_with(ok(json!(true)))
+        .mount(&w.tg)
+        .await;
+    let tg = &w.tg;
+    let rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+
+    let out = sent(&w.tg).await;
+    assert_eq!(
+        out.len(),
+        1,
+        "собеседнику ничего, владельцу черновик: {out:?}"
+    );
+    assert_eq!(out[0]["chat_id"], 7);
+    assert!(
+        out[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Черновик ответа для Аня")
+    );
+    let data = out[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(data.starts_with("secretary:send:"));
+
+    // Чужой человек нажать не может; владелец — отправляет; второе нажатие ничего не делает.
+    let press = |from: i64| -> snapmatch_telegram::types::CallbackQuery {
+        serde_json::from_value(json!({"id": format!("q{from}"), "from": {"id": from, "is_bot": false, "first_name": "x"},
+            "data": data, "message": {"message_id": 500, "date": now(), "chat": {"id": 7, "type": "private"}}}))
+        .unwrap()
+    };
+    snapmatch_bot::secretary::on_callback(&rt, &press(99))
+        .await
+        .unwrap();
+    snapmatch_bot::secretary::on_callback(&rt, &press(7))
+        .await
+        .unwrap();
+    snapmatch_bot::secretary::on_callback(&rt, &press(7))
+        .await
+        .unwrap();
+
+    let out = sent(&w.tg).await;
+    let to_chat: Vec<&Value> = out.iter().filter(|m| m["chat_id"] == 55).collect();
+    assert_eq!(to_chat.len(), 1, "ответ ушёл ровно один раз: {out:?}");
+    assert_eq!(to_chat[0]["business_connection_id"], "bc1");
+    let answers: Vec<String> = calls(&w.tg, "/answerCallbackQuery")
+        .await
+        .iter()
+        .filter_map(|a| a["text"].as_str().map(str::to_owned))
+        .collect();
+    assert!(answers.iter().any(|t| t == "Нет прав."), "{answers:?}");
+    assert!(
+        answers.iter().any(|t| t.contains("уже обработан")),
+        "{answers:?}"
+    );
+}
+
+#[tokio::test]
+async fn secretary_owner_message_takes_over_session() {
+    let w = world(json!([
+        {"update_id": 1, "business_message": business_msg(1, 55, "Аня", "Ты тут?")},
+        {"update_id": 2, "business_message": business_msg(2, 7, "Ветка", "Да, отвечу сама")},
+    ]))
+    .await;
+    seed_secretary(&w, "draft");
+    // Ждём, пока оба апдейта обработаются (в режиме черновика бот ничего не отправляет).
+    let rt = run_until(&w, async || {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        true
+    })
+    .await;
+    let ev = secretary_events(&rt).await;
+    assert!(
+        ev.contains(&"session_closed".to_owned()),
+        "владелец перехватил разговор: {ev:?}"
+    );
+    assert!(
+        rt.db
+            .run(|c| sec::active_session(c, 7, 55))
+            .await
+            .unwrap()
+            .is_none(),
+        "сессия закрыта"
+    );
+    assert!(
+        sent(&w.tg).await.is_empty(),
+        "собеседнику бот ничего не писал"
+    );
+}

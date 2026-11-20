@@ -176,6 +176,8 @@ pub struct Request {
     /// Текст для модели (без упоминаний бота, с аннотацией ответа).
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// Запрос секретаря (Business): ответ по режиму владельца, ошибки собеседнику не показываются.
+    pub secretary: Option<Arc<crate::secretary::Job>>,
 }
 
 // ── рантайм ─────────────────────────────────────────────────────────────
@@ -191,6 +193,7 @@ pub struct Runtime {
     pub engine: Arc<Engine>,
     pub mcp: Arc<McpHost>,
     pub voice: Transcriber,
+    pub secretary: crate::secretary::State,
     settings_write: Mutex<()>,
     pub scheduler: Arc<Scheduler<Request>>,
     pub stops: StopButtons,
@@ -295,6 +298,7 @@ impl Runtime {
             engine,
             mcp,
             voice,
+            secretary: crate::secretary::State::default(),
             settings_write: Mutex::new(()),
             scheduler: Scheduler::new(),
             stops: StopButtons::default(),
@@ -478,7 +482,9 @@ impl Runtime {
     /// параллельно. Остальные апдейты — сразу.
     fn dispatch(self: &Arc<Self>, update: UpdateKind) {
         let chat = match &update {
-            UpdateKind::Message(m) | UpdateKind::EditedMessage(m) => Some(m.chat.id),
+            UpdateKind::Message(m)
+            | UpdateKind::EditedMessage(m)
+            | UpdateKind::BusinessMessage(m) => Some(m.chat.id),
             // Кнопки меню — в той же очереди: два быстрых нажатия выполняются по порядку.
             UpdateKind::CallbackQuery(q) => q.origin().map(|(chat, _)| chat),
             _ => None,
@@ -540,11 +546,19 @@ impl Runtime {
                 }
                 Ok(())
             }
+            UpdateKind::CallbackQuery(q)
+                if q.data
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("secretary:")) =>
+            {
+                crate::secretary::on_callback(&self, &q).await
+            }
             UpdateKind::CallbackQuery(q) => crate::menu::on_callback(&self, q).await,
-            UpdateKind::BusinessConnection(_)
-            | UpdateKind::BusinessMessage(_)
-            | UpdateKind::EditedBusinessMessage(_)
-            | UpdateKind::DeletedBusinessMessages(_) => Ok(()), // секретарь — этап 6
+            UpdateKind::BusinessConnection(e) => crate::secretary::on_connection(&self, e).await,
+            UpdateKind::BusinessMessage(m) => crate::secretary::on_message(&self, m).await,
+            UpdateKind::DeletedBusinessMessages(d) => crate::secretary::on_deleted(&self, d).await,
+            // Правки в Business-чатах 1.0.x тоже не обрабатывал.
+            UpdateKind::EditedBusinessMessage(_) => Ok(()),
             UpdateKind::Other(_) => Ok(()),
         };
         if let Err(e) = result {
@@ -882,6 +896,7 @@ impl Runtime {
                 user,
                 text: payload_text,
                 attachments,
+                secretary: None,
             },
         );
         Ok(())
@@ -987,7 +1002,7 @@ impl Runtime {
 
     /// Распознать голосовое или кружочек и записать в историю расшифровок.
     /// `Ok(None)` — речи не нашлось; `Err` — что сказать пользователю.
-    async fn transcribe_media(
+    pub(crate) async fn transcribe_media(
         &self,
         m: &Message,
         kind: ContentKind,
@@ -1060,7 +1075,7 @@ impl Runtime {
     }
 
     /// Скачивает картинку в `assets/uploads/` каталога данных.
-    async fn save_image(&self, file_id: &str, mime: &str) -> Option<Attachment> {
+    pub(crate) async fn save_image(&self, file_id: &str, mime: &str) -> Option<Attachment> {
         let result: anyhow::Result<Attachment> = async {
             let file = self.bot.get_file(file_id).await?;
             let tg_path = file
@@ -1286,11 +1301,21 @@ impl Runtime {
         let m = &req.message;
         let target = Self::target(m);
         let typing = CancellationToken::new();
+        let secretary = req.secretary.clone();
+        // Собеседник секретаря видит «печатает» только при автоответе.
+        if secretary
+            .as_ref()
+            .is_none_or(|j| j.mode == snapmatch_core::store::secretary::Mode::Auto)
         {
             let (bot, chat, stop) = (self.bot.clone(), m.chat.id, typing.clone());
+            let business = m.business_connection_id.clone();
             tokio::spawn(async move {
                 loop {
-                    if bot.send_chat_action(chat, "typing", None).await.is_err() {
+                    if bot
+                        .send_chat_action(chat, "typing", business.as_deref())
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                     tokio::select! {
@@ -1300,21 +1325,27 @@ impl Runtime {
                 }
             });
         }
-        let watchdog = {
+        // Собеседнику секретаря служебные сообщения бота не показываются.
+        let watchdog = secretary.is_none().then(|| {
             let rt = Arc::clone(&self);
             let msg = m.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(WATCHDOG_AFTER).await;
                 rt.ephemeral(&msg, "⏳ Модель всё ещё формирует ответ. Пожалуйста, подождите — запрос обрабатывается.").await;
             })
-        };
+        });
         self.stats.requests.fetch_add(1, Ordering::Relaxed);
         if let Err(e) = Arc::clone(&self).answer(&req, lease, &target).await {
             self.stats.errors.fetch_add(1, Ordering::Relaxed);
             tracing::error!(error = %e, "ошибка при обработке запроса");
-            self.ephemeral(m, "Извините, произошла техническая ошибка при обработке запроса. Пожалуйста, попробуйте ещё раз через некоторое время.").await;
+            match &secretary {
+                Some(j) => crate::secretary::event(&self, j.owner, "error", e.to_string(), Some(m.chat.id)).await,
+                None => self.ephemeral(m, "Извините, произошла техническая ошибка при обработке запроса. Пожалуйста, попробуйте ещё раз через некоторое время.").await,
+            }
         }
-        watchdog.abort();
+        if let Some(w) = watchdog {
+            w.abort();
+        }
         typing.cancel();
     }
 
@@ -1338,6 +1369,8 @@ impl Runtime {
         let is_group = m.chat.kind.is_group();
         let chat = m.chat.id;
         let uid = req.user.id;
+        let sec = req.secretary.clone();
+        let sec_owner = sec.as_ref().map(|j| j.owner);
 
         let (rows, recent) = self
             .db
@@ -1347,12 +1380,21 @@ impl Runtime {
                     c,
                     &HistoryFilter {
                         chat_id: Some(chat),
-                        source_mode: Some("normal".into()),
+                        source_mode: Some(
+                            if sec_owner.is_some() {
+                                "secretary"
+                            } else {
+                                "normal"
+                            }
+                            .into(),
+                        ),
+                        secretary_owner_telegram_id: sec_owner,
+                        secretary_source_chat_id: sec_owner.map(|_| chat),
                         ..Default::default()
                     },
                     limit,
                 )?;
-                if rows.is_empty() && !is_group {
+                if rows.is_empty() && !is_group && sec_owner.is_none() {
                     rows = msgs::active(
                         c,
                         &HistoryFilter {
@@ -1482,8 +1524,14 @@ impl Runtime {
         }
 
         let mut parts = Vec::new();
-        if !settings.system_prompt.trim().is_empty() {
-            parts.push(settings.system_prompt.clone());
+        // У секретаря свой промпт (из профиля или настроек чата), иначе — общий.
+        let base_prompt = sec
+            .as_ref()
+            .map(|j| j.system_prompt.clone())
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| settings.system_prompt.clone());
+        if !base_prompt.trim().is_empty() {
+            parts.push(base_prompt);
         }
         if !snapshot.is_empty() {
             parts.push(format!("--- Контекст чата ---\n{snapshot}"));
@@ -1511,6 +1559,9 @@ impl Runtime {
         vars.chat_title = m.chat.title.clone();
         vars.bot_name = Some(self.identity.full_name.clone());
         vars.pending_requests = Some(self.scheduler.counts().0 as u64);
+        if let Some(j) = &sec {
+            vars.extra = crate::secretary::placeholders(j, chat);
+        }
         let system = prompt::render(&parts.join("\n\n"), &vars)
             .map(|p| json!({"role": "system", "content": p}));
 
@@ -1549,6 +1600,22 @@ impl Runtime {
             recent_context: recent_text(&prepared, 6),
             allowed_mcp: Vec::new(),
         };
+        if let Some(j) = &sec {
+            let ctx = crate::secretary::tool_context(j, m, &req.text, recent_text(&prepared, 6));
+            return crate::secretary::respond(
+                &self,
+                j,
+                &lease,
+                prepared,
+                &settings,
+                &ctx,
+                m,
+                &req.user,
+                &formatting,
+                target,
+            )
+            .await;
+        }
         // Стрим идёт без инструментов: если модели есть что вызвать — обычный ответ.
         let has_tools = !self.mcp.openai_tools(&tool_ctx).is_empty();
         let use_stream = settings.stream_mode
@@ -1656,6 +1723,20 @@ impl queue::Handler<Request> for QueueHandler {
     }
 
     fn notice(&self, job: &Job<Request>, notice: QueueNotice) {
+        // Собеседнику секретаря «модели заняты» не пишем (в 1.0.x — настройка, по умолчанию так же).
+        if let Some(j) = &job.payload.secretary {
+            let (rt, owner, chat) = (Arc::clone(&self.0), j.owner, job.payload.message.chat.id);
+            let status = if matches!(notice, QueueNotice::Dropped) {
+                "error"
+            } else {
+                "waiting"
+            };
+            tokio::spawn(async move {
+                crate::secretary::event(&rt, owner, status, format!("{notice:?}"), Some(chat))
+                    .await;
+            });
+            return;
+        }
         let text = match notice {
             QueueNotice::WaitingForChat => {
                 "Запрос принят и ожидает своей очереди. Я вернусь с ответом чуть позже 🕐"
