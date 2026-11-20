@@ -306,8 +306,7 @@ fn tools_screen(t: &Theme, i: usize, s: &ServerConfig) -> Screen {
             t.icon("mcp"),
             escape(&display_name(s))
         ),
-        "⚠️ — модель не сможет вызвать сама: нужно подтверждение. Нажмите, чтобы переключить."
-            .into(),
+        "⚠️ модель вызывает только после подтверждения, ✅ сама.".into(),
         String::new(),
     ];
     let mut rows = Vec::new();
@@ -495,7 +494,7 @@ pub(super) async fn route(
         (action, Some(i)) => {
             let Some(server) = server_at(c, i) else {
                 show_list(c, chat_id, edit).await?;
-                return Ok(Some("Сервер не найден — список обновлён.".into()));
+                return Ok(Some("Сервер не найден, список обновлён.".into()));
             };
             let name = server.name.clone();
             let toast = match action {
@@ -602,7 +601,7 @@ pub(super) async fn route(
                         }
                         Err(e) => {
                             tracing::warn!(server = %name, "MCP-сервер не подключился: {e}");
-                            Some("Не удалось подключиться — подробности в карточке".to_owned())
+                            Some("Не удалось подключиться, подробности в карточке".to_owned())
                         }
                     }
                 }

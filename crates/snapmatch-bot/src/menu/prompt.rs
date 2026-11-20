@@ -129,7 +129,7 @@ pub(super) fn prompt_screen(t: &Theme, settings: &Settings) -> Screen {
         let unknown = unknown_placeholders(prompt);
         if !unknown.is_empty() {
             lines.push(format!(
-                "{} Неизвестные плейсхолдеры: {} — они останутся как есть.",
+                "{} Эти плейсхолдеры бот не знает и оставит как есть: {}.",
                 t.icon("warning"),
                 unknown
                     .iter()
@@ -170,7 +170,7 @@ pub(super) fn prompt_screen(t: &Theme, settings: &Settings) -> Screen {
 pub(super) fn edit_screen(t: &Theme) -> Screen {
     Screen {
         text: format!(
-            "{} <b>Новый промпт</b>\nПришли текст следующим сообщением (до 4096 символов — ограничение Telegram). Текущий уйдёт в «Прошлые версии».\nПлейсхолдеры вида <code>{{{{user_name}}}}</code> подставятся сами.",
+            "{} <b>Новый промпт</b>\nПришли текст следующим сообщением (до 4096 символов, это лимит Telegram). Текущий уйдёт в «Прошлые версии».\nПлейсхолдеры вида <code>{{{{user_name}}}}</code> подставятся сами.",
             t.icon("settings")
         ),
         rows: vec![vec![t.button(
@@ -189,7 +189,10 @@ pub(super) fn templates_screen(t: &Theme, templates: &[Value], current: &str) ->
         templates.len()
     )];
     if templates.is_empty() {
-        lines.push("Шаблонов пока нет. Сохрани текущий промпт как шаблон, чтобы быстро к нему возвращаться.".into());
+        lines.push(
+            "Шаблонов пока нет. Сохрани текущий промпт как шаблон, чтобы вернуться к нему позже."
+                .into(),
+        );
     }
     let mut rows: Vec<Vec<_>> = templates
         .iter()
@@ -254,7 +257,7 @@ pub(super) fn template_name_screen(t: &Theme) -> Screen {
 pub(super) fn history_screen(t: &Theme, history: &[Value]) -> Screen {
     let mut lines = vec![format!("{} <b>Прошлые версии</b>", t.icon("history"))];
     if history.is_empty() {
-        lines.push("Прошлых версий нет — они появятся, когда промпт поменяется.".into());
+        lines.push("Прошлых версий нет. Они появятся после первой смены промпта.".into());
     }
     let rows: Vec<Vec<_>> = history
         .iter()
@@ -286,7 +289,7 @@ pub(super) fn history_screen(t: &Theme, history: &[Value]) -> Screen {
 pub(super) fn placeholders_screen(t: &Theme) -> Screen {
     let mut lines = vec![
         format!(
-            "{} <b>Плейсхолдеры</b>\nВставь в промпт — бот заменит на значение при каждом ответе.",
+            "{} <b>Плейсхолдеры</b>\nВставь в промпт, и бот подставит значение при каждом ответе.",
             t.icon("settings")
         ),
         String::new(),

@@ -96,7 +96,7 @@ fn screen(c: &Ctx<'_>, t: &Theme, stats: &Stats) -> Screen {
         ));
         if e == Engine::Custom {
             lines.push(
-                "Свой сервер — например, whisper.cpp или faster-whisper на этом же компьютере. Ключ не обязателен."
+                "Подойдёт сервер с OpenAI-совместимым API, например whisper.cpp или faster-whisper на этом компьютере. Ключ не обязателен."
                     .into(),
             );
         }
@@ -246,7 +246,7 @@ fn input_screen(t: &Theme, what: Input, s: &Settings) -> Screen {
             t.icon("settings"),
             e.label(),
             if e == Engine::Custom {
-                "\nСвоему серверу ключ обычно не нужен; «-» — убрать ключ."
+                "\nСвоему серверу ключ обычно не нужен; Чтобы убрать ключ, пришли «-»."
             } else {
                 ""
             }

@@ -41,7 +41,7 @@ pub(super) fn screen(t: &Theme, all: bool, page: usize) -> Screen {
             if all {
                 "Событий пока нет."
             } else {
-                "Проблем нет — всё спокойно."
+                "Проблем нет."
             }
             .into(),
         );

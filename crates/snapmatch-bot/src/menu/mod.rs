@@ -514,7 +514,7 @@ fn history_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
     let what = if c.group {
         "Удалю обращения к боту и его ответы в этой группе. Остальная переписка останется."
     } else {
-        "Удалю нашу переписку в этом чате — я забуду, о чём мы говорили."
+        "Удалю нашу переписку в этом чате. Я забуду, о чём мы говорили."
     };
     Screen {
         text: format!("{} <b>История</b>\n{what}", t.icon("history")),
@@ -561,7 +561,7 @@ fn appearance_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
         format!("Своих эмодзи: {custom} из {}", theme::SLOTS.len()),
     ];
     if broken {
-        lines.push(format!("{} Telegram сейчас не принимает кастомные эмодзи (нужен Premium у владельца бота) — показываю обычные и через полчаса попробую снова.", t.icon("warning")));
+        lines.push(format!("{} Telegram сейчас не принимает кастомные эмодзи (нужен Premium у владельца бота). Показываю обычные, через полчаса попробую снова.", t.icon("warning")));
     }
     lines.push(String::new());
     lines.push("Чтобы поставить анимированные эмодзи, нажми «Загрузить пак» и пришли ссылку вида <code>t.me/addemoji/имя</code>. Я сам разложу эмодзи по местам.".into());
@@ -1250,7 +1250,7 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
                 "clear" => {
                     prompt::save_prompt(&store, "")?;
                     rt.refresh_settings()?;
-                    toast = Some("Промпт выключен, прошлый — в истории".into());
+                    toast = Some("Промпт выключен, прошлый сохранён в истории".into());
                 }
                 _ => {}
             }
@@ -1512,7 +1512,7 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
         .to_owned();
     let reply = |t: String| SendMessage::new(m.chat.id, t).reply_to(m.message_id);
     if name.is_empty() || !text.contains("addemoji") {
-        rt.bot.send_message(&reply("Это не похоже на ссылку на пак эмодзи. Нужна ссылка вида t.me/addemoji/имя — нажми «Загрузить пак» ещё раз.".into())).await?;
+        rt.bot.send_message(&reply("Это не похоже на ссылку на пак эмодзи. Нужна ссылка вида t.me/addemoji/имя. Нажми «Загрузить пак» ещё раз.".into())).await?;
         return Ok(true);
     }
     let set = match rt.bot.get_sticker_set(&name).await {
@@ -1550,7 +1550,7 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
     rt.set_custom_emoji_failed(false);
     rt.bot
         .send_message(&reply(format!(
-            "Готово! Из пака «{}» поставил {count} эмодзи. Открой /menu, чтобы посмотреть.",
+            "Из пака «{}» поставил {count} эмодзи. Открой /menu, чтобы посмотреть.",
             set.title
         )))
         .await?;
@@ -1793,7 +1793,7 @@ async fn voice_input(
         rt.bot
             .send_message(&SendMessage::new(
                 m.chat.id,
-                "Ключи вводятся только в личке с ботом. Сообщение удалено — на всякий случай смените ключ.",
+                "Ключи вводятся только в личке с ботом. Сообщение удалено. На всякий случай смени ключ.",
             ))
             .await?;
         return Ok(());

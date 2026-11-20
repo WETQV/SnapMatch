@@ -342,7 +342,7 @@ pub(super) fn input_screen(t: &Theme, what: Input, current_prompt: &str) -> Scre
     let (text, back) = match what {
         Input::Prompt(o) => (
             format!(
-                "{} <b>Промпт секретаря</b>\nПришли новый текст ответным сообщением. «-» — использовать общий промпт бота.\nПлейсхолдеры: <code>{{{{owner_name}}}}</code>, <code>{{{{counterparty_name}}}}</code>, <code>{{{{counterparty_id}}}}</code>.{}",
+                "{} <b>Промпт секретаря</b>\nПришли новый текст ответным сообщением. «-» вернёт общий промпт бота.\nПлейсхолдеры: <code>{{{{owner_name}}}}</code>, <code>{{{{counterparty_name}}}}</code>, <code>{{{{counterparty_id}}}}</code>.{}",
                 t.icon("settings"),
                 if current_prompt.trim().is_empty() {
                     String::new()
@@ -661,7 +661,7 @@ pub(super) async fn apply_input(
             );
             Ok((
                 id,
-                "Профиль создан — включи его, когда владелец подключит бота в Telegram для бизнеса"
+                "Профиль создан. Включи его, когда владелец подключит бота в Telegram для бизнеса"
                     .into(),
             ))
         }

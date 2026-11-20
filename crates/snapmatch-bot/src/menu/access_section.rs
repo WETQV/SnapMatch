@@ -245,7 +245,7 @@ pub(super) async fn route(
             let id: i64 = arg.parse().unwrap_or(0);
             if id == c.user.telegram_id {
                 return Ok((
-                    Some("Себя убрать нельзя — потеряешь доступ к админке.".into()),
+                    Some("Себя убрать нельзя: потеряешь доступ к админке.".into()),
                     None,
                 ));
             }
