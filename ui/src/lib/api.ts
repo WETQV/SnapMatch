@@ -123,6 +123,20 @@ export interface ChatMessage {
   at: string | null;
 }
 
+export interface PromptEntry { name: string | null; text: string; saved_at: string | null }
+export interface PromptParam { key: string; label: string; hint: string; min: number; max: number; integer: boolean; value: number }
+export interface PromptView {
+  text: string;
+  updated_at: string | null;
+  unknown: string[];
+  templates: PromptEntry[];
+  history: PromptEntry[];
+  placeholders: { key: string; description: string }[];
+  model_name: string;
+  user_name: string;
+  params: PromptParam[];
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -156,6 +170,12 @@ export const api = {
   setGroupBanned: (chatId: number, banned: boolean) => call<void>("set_group_banned", { chatId, banned }),
   clearChat: (chatId: number, mode: "person" | "conversation" | "wipe") => call<number>("clear_chat", { chatId, mode }),
   setGroupRule: (key: GroupRuleKey, value: boolean) => call<void>("set_group_rule", { key, value }),
+  prompt: () => call<PromptView>("prompt"),
+  savePrompt: (text: string) => call<PromptView>("save_prompt", { text }),
+  saveTemplate: (name: string, text: string) => call<PromptView>("save_template", { name, text }),
+  deleteTemplate: (name: string) => call<PromptView>("delete_template", { name }),
+  setParam: (key: string, value: number) => call<PromptView>("set_param", { key, value }),
+  setPlaceholderDefault: (key: "model_name" | "user_name", value: string) => call<PromptView>("set_placeholder_default", { key, value }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };

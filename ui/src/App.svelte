@@ -9,13 +9,15 @@
   import Chats from "./lib/Chats.svelte";
   import Home from "./lib/Home.svelte";
   import Models from "./lib/Models.svelte";
+  import Prompt from "./lib/Prompt.svelte";
   import Settings from "./lib/Settings.svelte";
 
-  type Section = "home" | "chats" | "models" | "settings";
+  type Section = "home" | "chats" | "models" | "prompt" | "settings";
   const SECTIONS: { id: Section; name: string }[] = [
     { id: "home", name: "Главная" },
     { id: "chats", name: "Чаты" },
     { id: "models", name: "Модели" },
+    { id: "prompt", name: "Промпт" },
     { id: "settings", name: "Настройки" },
   ];
 
@@ -66,6 +68,8 @@
           <Chats />
         {:else if section === "models"}
           <Models />
+        {:else if section === "prompt"}
+          <Prompt />
         {:else}
           <Settings />
         {/if}

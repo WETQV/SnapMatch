@@ -2,6 +2,9 @@
 // с клавиатуры; Escape закрывает. На касание не реагирует (для телефона есть «Справка»).
 import { HELP, type HelpId } from "./help";
 
+/** Подсказка из каталога или своя (заголовок + пояснение). */
+export type TipSource = HelpId | { title: string; text: string };
+
 let bubble: HTMLDivElement | null = null;
 let timer = 0;
 
@@ -16,9 +19,9 @@ function ensureBubble(): HTMLDivElement {
   return bubble;
 }
 
-function show(anchor: HTMLElement, id: HelpId): void {
+function show(anchor: HTMLElement, id: TipSource): void {
   const b = ensureBubble();
-  const h = HELP[id];
+  const h = typeof id === "string" ? HELP[id] : id;
   b.replaceChildren();
   const title = document.createElement("strong");
   title.textContent = h.title;
@@ -46,7 +49,7 @@ function hide(anchor?: HTMLElement): void {
   }
 }
 
-export function tip(node: HTMLElement, id: HelpId) {
+export function tip(node: HTMLElement, id: TipSource) {
   let current = id;
   const enter = (e: PointerEvent) => {
     if (e.pointerType !== "mouse") return;
@@ -67,7 +70,7 @@ export function tip(node: HTMLElement, id: HelpId) {
   node.addEventListener("blur", leave);
   node.addEventListener("keydown", key);
   return {
-    update(next: HelpId) {
+    update(next: TipSource) {
       current = next;
     },
     destroy() {

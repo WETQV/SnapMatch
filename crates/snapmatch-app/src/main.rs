@@ -7,6 +7,7 @@
 
 mod chats;
 mod models;
+mod prompt;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -407,7 +408,13 @@ fn main() {
             chats::set_user_banned,
             chats::set_group_banned,
             chats::clear_chat,
-            chats::set_group_rule
+            chats::set_group_rule,
+            prompt::prompt,
+            prompt::save_prompt,
+            prompt::save_template,
+            prompt::delete_template,
+            prompt::set_param,
+            prompt::set_placeholder_default
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).

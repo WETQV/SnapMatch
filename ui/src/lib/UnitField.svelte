@@ -8,11 +8,16 @@
     max,
     step = 1,
     width = "6ch",
-  }: { id: string; value: number; unit: string; min?: number; max?: number; step?: number; width?: string } = $props();
+    decimal = false,
+    onchange,
+  }: {
+    id: string; value: number; unit: string; min?: number; max?: number; step?: number; width?: string;
+    decimal?: boolean; onchange?: (v: number) => void;
+  } = $props();
 </script>
 
 <span class="unit-field">
-  <input {id} type="number" inputmode="numeric" {min} {max} {step} bind:value style:width={width} />
+  <input {id} type="number" inputmode={decimal ? "decimal" : "numeric"} {min} {max} {step} bind:value style:width={width} onchange={() => onchange?.(value)} />
   <span aria-hidden="true">{unit}</span>
 </span>
 
