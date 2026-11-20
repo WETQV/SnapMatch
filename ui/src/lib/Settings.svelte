@@ -48,7 +48,7 @@
     <h2 id="look-title">Оформление</h2>
 
     <!-- Короткие настройки — ячейками в одну строку (DESIGN.md). -->
-    <div class="row cells">
+    <div class="cells row-cells">
       <div class="cell">
         <span class="label" id="theme-label">Тема</span>
         <div class="seg" role="group" aria-labelledby="theme-label" use:tip={"look.theme"}>
@@ -134,9 +134,6 @@
   .group { display: grid; gap: 4px; }
   .group h2 { font-size: 17px; margin-bottom: 8px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
-  .cells { gap: 12px 40px; }
-  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  .cell .label { min-width: 0; }
   .label { min-width: 96px; font-size: 14px; }
   .problem { color: var(--error); }
 

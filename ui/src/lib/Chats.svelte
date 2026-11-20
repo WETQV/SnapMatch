@@ -109,7 +109,7 @@
   const kind = (m: ChatMessage) => (m.role === "assistant" ? "out" : "in");
 </script>
 
-<div class="chats">
+<div class="chats screen fit">
   <header class="head">
     <h1>Чаты</h1>
     <div class="seg" role="group" aria-label="Что показать">
@@ -145,7 +145,7 @@
       </section>
     {/if}
 
-    <div class="split">
+    <div class="split fill">
       <section class="panel list-panel" aria-label={tab === "people" ? "Люди" : "Группы"}>
         <label class="sr-only" for="chat-search">Поиск</label>
         <input id="chat-search" class="search" placeholder={tab === "people" ? "Имя, @username или ID" : "Название или ID"} bind:value={query} autocomplete="off" />
@@ -156,7 +156,7 @@
         {:else}
           <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <ul class="list" use:fadeScroll tabindex="0">
+          <ul class="list scroll" use:fadeScroll tabindex="0">
             {#if tab === "people"}
               {#each people as p (p.telegram_id)}
                 <li>
@@ -246,7 +246,7 @@
           {:else}
             <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <ol class="messages" use:fadeScroll use:toBottom tabindex="0" aria-label="Переписка" class:smooth={motionOn()}>
+            <ol class="messages scroll" use:fadeScroll use:toBottom tabindex="0" aria-label="Переписка" class:smooth={motionOn()}>
               {#each messages as m (m.id)}
                 <li class={kind(m)} class:summary={m.is_summary}>
                   <span class="by">
@@ -266,7 +266,7 @@
 </div>
 
 <style>
-  .chats { display: grid; gap: 16px; }
+  .chats { gap: 16px; }
   .head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
   h1 { font-size: 28px; }
   h2 { font-size: 17px; min-width: 0; }
@@ -275,11 +275,7 @@
   .ok { color: var(--ok); font-size: 14px; }
 
   .rules { display: grid; gap: 12px; }
-  .cells { display: flex; flex-wrap: wrap; gap: 12px 40px; }
-  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
   .list-panel, .chat-panel { display: grid; gap: 12px; align-content: start; min-height: 0; }
 
   .search {
@@ -287,7 +283,7 @@
     background: var(--bg); font-size: 14px; outline: none; transition: border-color .15s var(--ease);
   }
   .search:focus { border-color: var(--accent); }
-  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: calc(100vh - 300px); overflow: auto; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; }
   .pick {
     width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name when" "meta when";
     gap: 0 12px; text-align: left; border: 0; background: none; padding: 8px 12px; border-radius: var(--r-panel);
@@ -309,7 +305,7 @@
   .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-radius: var(--r-panel); background: var(--raised); }
   .confirm p { flex-basis: 100%; font-size: 14px; }
 
-  .messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; max-height: calc(100vh - 340px); overflow: auto; }
+  .messages { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 12px; }
   .messages.smooth { scroll-behavior: smooth; }
   .messages li { display: grid; gap: 4px; }
   .messages li.out { justify-items: end; }

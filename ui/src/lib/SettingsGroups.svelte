@@ -54,7 +54,7 @@
   {#if part === "main"}
     <section class="panel group" aria-labelledby="acc-title">
       <h2 id="acc-title">Доступ</h2>
-      <div class="row cells">
+      <div class="cells row-cells">
         <div class="cell" use:tip={"access.bots"}>
           <span class="label" id="acc-bots">Другим ботам</span>
           <Switch checked={s.access.accept_bot_messages} labelledby="acc-bots" on="Отвечать" off="Не отвечать" onchange={(v) => set("accept_bot_messages", v)} />
@@ -82,7 +82,7 @@
             onchange={(ids) => set(s?.access.mode === "allowlist" ? "access.allow" : "access.deny", ids)}
           />
         </div>
-        <div class="row cells">
+        <div class="cells row-cells">
           <span class="label">Правило действует</span>
           <div class="cell">
             <span class="label" id="acc-p">В личке</span>
@@ -102,7 +102,7 @@
 
     <section class="panel group" aria-labelledby="msg-title">
       <h2 id="msg-title">Сообщения</h2>
-      <div class="row cells">
+      <div class="cells row-cells">
         <div class="cell" use:tip={"msg.format"}>
           <span class="label" id="msg-fmt">Форматирование</span>
           <Switch checked={s.messages.format_markdown || s.messages.format_html} labelledby="msg-fmt" on="Есть" off="Простой текст" onchange={async (v) => { await set("format_markdown", v); await set("format_html", v); }} />
@@ -116,7 +116,7 @@
           <Switch checked={s.messages.chat_system_notifications} labelledby="msg-notify" on="Показывать" off="Скрывать" onchange={(v) => set("chat_system_notifications", v)} />
         </div>
       </div>
-      <div class="row cells">
+      <div class="cells row-cells">
         <div class="cell" use:tip={"msg.rich"}>
           <span class="label" id="msg-rich">Rich Messages</span>
           <Switch checked={s.messages.rich_enabled} labelledby="msg-rich" on="Включены" off="Выключены" onchange={(v) => set("rich.enabled", v)} />
@@ -128,7 +128,7 @@
           </div>
         {/if}
       </div>
-      <div class="row cells">
+      <div class="cells row-cells">
         <div class="cell" use:tip={"msg.summary"}>
           <span class="label" id="msg-sum">Сводки истории в группах</span>
           <Switch checked={s.messages.history_summary_enabled} labelledby="msg-sum" on="Делать" off="Нет" onchange={(v) => set("history_summary_enabled", v)} />
@@ -144,7 +144,7 @@
 
     <section class="panel group" aria-labelledby="menu-title">
       <h2 id="menu-title">Меню в Telegram</h2>
-      <div class="row cells">
+      <div class="cells row-cells">
         <div class="cell">
           <span class="label" id="menu-on">/menu</span>
           <Switch checked={s.menu.enabled} labelledby="menu-on" on="Работает" off="Выключено" onchange={(v) => set("menu.enabled", v)} />
@@ -199,8 +199,6 @@
   .group { display: grid; gap: 4px; }
   .group h2 { font-size: 17px; margin-bottom: 8px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
-  .cells { gap: 12px 32px; }
-  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .label { font-size: 13px; color: var(--muted); }
   .problem { color: var(--error); }
   .mono { font-family: var(--font-mono); font-size: 13px; }

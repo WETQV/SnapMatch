@@ -62,7 +62,7 @@
   const d = (ms: number) => (motionOn() ? ms : 0);
 </script>
 
-<div class="home">
+<div class="home screen fit fill">
   <section class="panel status" aria-labelledby="state-title">
     <div class="state" data-state={botState}>
       <span class="dot" aria-hidden="true"></span>
@@ -141,7 +141,7 @@
     {:else}
       <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <ul class="feed" use:fadeScroll tabindex="0" aria-label="Последние ответы бота">
+      <ul class="feed scroll" use:fadeScroll tabindex="0" aria-label="Последние ответы бота">
         {#each feed as e (e.id)}
           <li animate:flip={{ duration: d(220) }} in:fly={{ y: -8, duration: d(220) }}>
             <span class="who">{where(e)} <span class="when">{ago(e.at)}</span></span>
@@ -162,6 +162,7 @@
 <style>
   .home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
   @media (max-width: 900px) { .home { grid-template-columns: 1fr; } }
+  @media (min-width: 901px) { .home { height: 100%; } }
 
   .status { display: grid; gap: 16px; align-content: start; }
   .state { display: flex; align-items: center; gap: 12px; }
@@ -184,9 +185,9 @@
   }
   .link:hover { text-decoration-color: var(--accent); }
 
-  .answers { display: grid; gap: 12px; grid-template-rows: auto minmax(0, 1fr); align-content: start; }
+  .answers { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .answers h2 { font-size: 17px; }
-  .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; max-height: calc(100vh - 220px); overflow: auto; }
+  .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
   .feed li { display: grid; gap: 4px; }
   .who { font-size: 12px; color: var(--muted); }
   .when { margin-left: 8px; }

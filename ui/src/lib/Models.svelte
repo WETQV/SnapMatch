@@ -126,7 +126,7 @@
   const thinks = $derived(form !== null && form.reasoning_mode !== "default" && form.reasoning_mode !== "off");
 </script>
 
-<div class="models">
+<div class="models screen fit">
   <header class="head">
     <h1>Модели</h1>
     {#if data}
@@ -152,7 +152,7 @@
   {:else if !data}
     <p class="muted">Загружаю модели…</p>
   {:else}
-    <div class="split">
+    <div class="split fill">
       <section class="panel list-panel" aria-labelledby="list-title">
         <div class="list-head">
           <h2 id="list-title">Подключённые</h2>
@@ -164,7 +164,7 @@
         {:else}
           <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <ul class="list" use:fadeScroll tabindex="0" aria-label="Модели">
+          <ul class="list scroll" use:fadeScroll tabindex="0" aria-label="Модели">
             {#each data.models as m (m.id)}
               <li class="item" class:selected={selected === m.id} animate:flip={{ duration: d(220) }}>
                 <Switch checked={m.active} labelledby={`m-${m.id}`} on="" off="" onchange={(v) => toggleActive(m, v)} />
@@ -189,7 +189,7 @@
         {/if}
       </section>
 
-      <section class="panel form-panel" aria-labelledby="form-title">
+      <section class="panel form-panel scroll" aria-labelledby="form-title">
         {#if form === null}
           <h2 id="form-title">Модель</h2>
           <p class="muted">Выбери модель слева, чтобы изменить её, или добавь новую.</p>
@@ -305,7 +305,7 @@
 </div>
 
 <style>
-  .models { display: grid; gap: 16px; }
+  .models { gap: 16px; }
   .head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
   h1 { font-size: 28px; }
   h2 { font-size: 17px; }
@@ -314,13 +314,11 @@
   .problem { color: var(--error); }
   .note { font-size: 13px; color: var(--muted); }
 
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
 
   .list-panel, .form-panel { display: grid; gap: 12px; align-content: start; }
   .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .btn.small { min-height: 36px; padding: 6px 14px; font-size: 13px; }
-  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: calc(100vh - 260px); overflow: auto; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 4px; }
   .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: var(--r-panel); transition: background-color .15s var(--ease); }
   .item:hover { background: var(--raised); }
   .item.selected { background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }

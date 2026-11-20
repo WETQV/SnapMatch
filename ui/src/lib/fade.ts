@@ -12,12 +12,15 @@ export function fadeScroll(node: HTMLElement) {
   const mo = new MutationObserver(update);
   mo.observe(node, { childList: true, subtree: true, characterData: true });
   node.addEventListener("scroll", update, { passive: true });
+  // Текст в поле ввода меняется без изменений DOM: следим и за вводом.
+  node.addEventListener("input", update);
   update();
   return {
     destroy() {
       ro.disconnect();
       mo.disconnect();
       node.removeEventListener("scroll", update);
+      node.removeEventListener("input", update);
     },
   };
 }

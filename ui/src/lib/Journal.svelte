@@ -31,7 +31,7 @@
   const LEVEL = { error: "Ошибка", warn: "Предупреждение", info: "Событие" };
 </script>
 
-<div class="journal">
+<div class="journal screen fit">
   <header class="head">
     <h1>Журнал</h1>
     <div class="tools">
@@ -53,14 +53,14 @@
   {:else if !data}
     <p class="muted">Загружаю журнал…</p>
   {:else}
-    <section class="panel">
+    <section class="panel fill">
       <p class="note">В памяти последние 500 событий с момента запуска приложения: ошибок {data.errors}, предупреждений {data.warnings}.</p>
       {#if shown.length === 0}
         <p class="muted">{needle ? "Ничего не нашлось." : all ? "Событий пока нет." : "Проблем нет."}</p>
       {:else}
         <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <ol class="entries" use:fadeScroll tabindex="0" aria-label="События">
+        <ol class="entries scroll" use:fadeScroll tabindex="0" aria-label="События">
           {#each shown as e, i (i)}
             <li class={e.level}>
               <span class="dot" aria-hidden="true"></span>
@@ -76,7 +76,7 @@
 </div>
 
 <style>
-  .journal { display: grid; gap: 16px; }
+  .journal { gap: 16px; }
   .head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
   h1 { font-size: 28px; }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -88,7 +88,7 @@
   .problem { color: var(--error); }
   .note { font-size: 13px; color: var(--muted); }
   section { display: grid; gap: 12px; }
-  .entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: calc(100vh - 260px); overflow: auto; }
+  .entries { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; }
   .entries li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 6px; font-size: 13px; }
   .entries li:hover { background: var(--raised); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); align-self: center; }

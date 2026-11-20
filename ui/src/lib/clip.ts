@@ -6,9 +6,11 @@ export function fadeOverflow(node: HTMLElement) {
   ro.observe(node);
   const mo = new MutationObserver(update);
   mo.observe(node, { childList: true, subtree: true, characterData: true });
+  node.addEventListener("input", update);
   update();
   return {
     destroy() {
+      node.removeEventListener("input", update);
       ro.disconnect();
       mo.disconnect();
     },

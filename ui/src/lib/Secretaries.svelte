@@ -119,7 +119,7 @@
   const name = (p: SecretaryProfile) => p.owner_display_name || String(p.owner_telegram_id);
 </script>
 
-<div class="sec">
+<div class="sec screen fit">
   <h1>Секретари</h1>
 
   {#if !inApp}
@@ -129,7 +129,7 @@
   {:else if !owners}
     <p class="muted">Загружаю…</p>
   {:else}
-    <div class="split">
+    <div class="split fill">
       <section class="panel" aria-labelledby="own-title">
         <h2 id="own-title">Владельцы</h2>
         <p class="note">Бот отвечает в личных чатах владельца, когда тот подключит его в Telegram: Настройки → Telegram для бизнеса → Чат-боты.</p>
@@ -144,7 +144,7 @@
         {:else}
           <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <ul class="list" use:fadeScroll tabindex="0">
+          <ul class="list scroll" use:fadeScroll tabindex="0">
             {#each owners as o (o.owner_telegram_id)}
               <li>
                 <button type="button" class="pick" aria-current={selected === o.owner_telegram_id ? "true" : undefined} onclick={() => open(o.owner_telegram_id)}>
@@ -160,7 +160,7 @@
         {/if}
       </section>
 
-      <section class="panel" aria-labelledby="card-title">
+      <section class="panel scroll" aria-labelledby="card-title">
         {#if !form || !view}
           <h2 id="card-title">Секретарь</h2>
           {#if error}<p class="problem">{error}</p>{:else}<p class="muted">Выбери владельца слева или добавь нового по Telegram ID.</p>{/if}
@@ -185,7 +185,7 @@
             <span class="label" id="sec-owner" use:tip={"sec.owner"}>Когда владелец пишет сам</span>
             <div class="grow"><Select id="sec-owner-sel" labelledby="sec-owner" options={OWNER} bind:value={form.owner_message_behavior} /></div>
           </div>
-          <div class="row cells">
+          <div class="cells row-cells">
             {#each TOGGLES as t (t.key)}
               <div class="cell" use:tip={{ title: t.name, text: t.text }}>
                 <span class="label" id={`sec-${t.key}`}>{t.name}</span>
@@ -193,7 +193,7 @@
               </div>
             {/each}
           </div>
-          <div class="row cells">
+          <div class="cells row-cells">
             <div class="cell">
               <label class="label" for="sec-delay">Задержка</label>
               <UnitField id="sec-delay" bind:value={form.default_delay_seconds} unit="с" min={0} max={600} step={0.5} decimal width="4ch" />
@@ -297,7 +297,7 @@
 </div>
 
 <style>
-  .sec { display: grid; gap: 16px; }
+  .sec { gap: 16px; }
   h1 { font-size: 28px; }
   h2 { font-size: 17px; min-width: 0; }
   h3 { font-size: 14px; font-weight: 600; }
@@ -307,8 +307,6 @@
   .problem { color: var(--error); }
   .ok { color: var(--ok); }
 
-  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; align-items: stretch; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
   section { display: grid; gap: 12px; align-content: start; min-width: 0; }
 
   .inline { display: flex; gap: 8px; }
@@ -320,7 +318,7 @@
   .mono { font-family: var(--font-mono); font-size: 13px; }
   input:focus, textarea:focus { border-color: var(--accent); }
 
-  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: calc(100vh - 340px); overflow: auto; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; }
   .pick {
     width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "dot name" "dot meta";
     gap: 0 10px; align-items: center; text-align: left; border: 0; background: none; padding: 8px 12px; border-radius: var(--r-panel);
@@ -339,8 +337,6 @@
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .who { display: grid; gap: 2px; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
-  .cells { gap: 12px 28px; }
-  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .grow { flex: 1; min-width: 200px; max-width: 320px; }
   .ttl { width: 150px; }
   .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }

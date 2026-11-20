@@ -119,7 +119,7 @@
   };
 </script>
 
-<div class="mcp">
+<div class="mcp screen">
   <header class="head">
     <h1>MCP</h1>
   </header>
@@ -164,7 +164,7 @@
         {:else}
           <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <ul class="list" use:fadeScroll tabindex="0">
+          <ul class="list scroll" use:fadeScroll tabindex="0">
             {#each data.servers as s (s.index)}
               {@const st = stateOf(s)}
               <li>
@@ -362,11 +362,7 @@
   .ok { color: var(--ok); }
 
   .top { display: grid; gap: 8px; }
-  .cells { display: flex; flex-wrap: wrap; gap: 12px 32px; }
-  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
   section { display: grid; gap: 12px; align-content: start; min-width: 0; }
   .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow: auto; }

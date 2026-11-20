@@ -61,7 +61,7 @@
   }
 </script>
 
-<div class="voice">
+<div class="voice screen fit">
   <h1>Голос</h1>
 
   {#if !inApp}
@@ -71,11 +71,11 @@
   {:else if !data}
     <p class="muted">Загружаю…</p>
   {:else}
-    <div class="split">
+    <div class="split fill">
       <section class="panel" aria-labelledby="stt-title">
         <h2 id="stt-title">Распознавание</h2>
 
-        <div class="row cells">
+        <div class="cells row-cells">
           <div class="cell">
             <span class="label" id="stt-on">Голосовые и кружочки</span>
             <Switch checked={data.enabled} labelledby="stt-on" on="Распознаются" off="Не распознаются" onchange={(v) => set({ enabled: v })} />
@@ -151,7 +151,7 @@
         {:else}
           <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <ul class="list" use:fadeScroll tabindex="0">
+          <ul class="list scroll" use:fadeScroll tabindex="0">
             {#each shown as t, i (i)}
               <li class:failed={t.status === "error"}>
                 <span class="by"><span use:fadeOverflow>{label(t)}</span><span class="when">{ago(t.created_at)}</span></span>
@@ -183,7 +183,7 @@
 </div>
 
 <style>
-  .voice { display: grid; gap: 16px; }
+  .voice { gap: 16px; }
   h1 { font-size: 28px; }
   h2 { font-size: 17px; }
   .label { font-size: 13px; color: var(--muted); min-width: 0; }
@@ -193,14 +193,10 @@
   .small { font-size: 13px; }
   .note { font-size: 13px; color: var(--muted); }
 
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
   section { display: grid; gap: 4px; align-content: start; }
   .list-panel { gap: 12px; }
 
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
-  .cells { gap: 12px 32px; }
-  .cell { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .field { display: grid; grid-template-columns: 112px minmax(0, 1fr); }
   @media (max-width: 520px) { .field { grid-template-columns: 1fr; } }
   .inline { display: flex; gap: 8px; min-width: 0; }
@@ -213,7 +209,7 @@
   .status { font-size: 14px; padding-top: 8px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 
   .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; max-height: calc(100vh - 340px); overflow: auto; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 12px; }
   .list li { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble); background: var(--raised); }
   .list li.failed { background: none; border: 1px solid var(--border); }
   .by { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }

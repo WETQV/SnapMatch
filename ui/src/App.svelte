@@ -155,8 +155,9 @@
   }
   .nav button:hover { color: var(--text); background: var(--raised); }
   .nav button[aria-current="page"] { color: var(--text); background: var(--raised); font-weight: 500; }
-  .content { overflow: auto; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 32px 24px; }
-  .page { max-width: 1200px; }
+  .content { overflow: auto; display: flex; flex-direction: column; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 24px 24px; }
+  /* Раздел занимает всё окно: по ширине и по высоте (DESIGN.md). */
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
   /* Телефон: навигация снизу, крупные цели касания. */
   @media (max-width: 760px) {

@@ -91,7 +91,7 @@
   }
 </script>
 
-<div class="prompt">
+<div class="prompt screen fit">
   <h1>Промпт</h1>
 
   {#if !inApp}
@@ -101,7 +101,7 @@
   {:else if !data}
     <p class="muted">Загружаю промпт…</p>
   {:else}
-    <div class="split">
+    <div class="split fill">
       <section class="panel editor-panel" aria-labelledby="editor-title">
         <div class="editor-head">
           <h2 id="editor-title">Системный промпт</h2>
@@ -112,6 +112,7 @@
         <label class="sr-only" for="prompt-text">Текст системного промпта</label>
         <textarea
           id="prompt-text"
+          class="scroll"
           bind:this={editor}
           bind:value={draft}
           use:fadeScroll
@@ -152,7 +153,7 @@
           {:else}
             <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <ul class="entries" use:fadeScroll tabindex="0">
+            <ul class="entries scroll" use:fadeScroll tabindex="0">
               {#each data.templates as t (t.name)}
                 <li>
                   <div class="entry-text">
@@ -172,7 +173,7 @@
             <p class="muted">Прошлых версий нет. Они появятся после первой смены промпта.</p>
           {:else}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <ul class="entries" use:fadeScroll tabindex="0">
+            <ul class="entries scroll" use:fadeScroll tabindex="0">
               {#each data.history as h, i (i)}
                 <li>
                   <div class="entry-text">
@@ -220,7 +221,7 @@
 </div>
 
 <style>
-  .prompt { display: grid; gap: 16px; }
+  .prompt { gap: 16px; }
   h1 { font-size: 28px; }
   h2 { font-size: 17px; }
   .small { font-size: 12px; }
@@ -228,17 +229,17 @@
   .warn { color: var(--warn); font-size: 13px; }
   .ok { color: var(--ok); font-size: 14px; }
 
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
   .editor-panel { display: grid; gap: 12px; align-content: start; }
   .editor-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
   textarea {
-    width: 100%; min-height: 320px; height: calc(100vh - 420px); resize: none; padding: 12px;
+    width: 100%; min-height: 280px; resize: none; padding: 12px;
     border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--bg);
     font-family: var(--font-mono); font-size: 13px; line-height: 1.55; outline: none;
     transition: border-color .15s var(--ease);
   }
   textarea:focus { border-color: var(--accent); }
+  /* В режиме «на всю высоту» поле растягивается, но не меньше 240px. */
+  .editor-panel textarea { min-height: 240px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip {
     border: 1px solid var(--border); background: var(--raised); border-radius: 6px; padding: 2px 8px;
@@ -256,7 +257,7 @@
   }
   input:focus { border-color: var(--accent); }
   .btn.small { min-height: 36px; padding: 6px 14px; font-size: 13px; white-space: nowrap; }
-  .entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: calc(100vh - 340px); overflow: auto; }
+  .entries { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 4px; }
   .entries li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r-panel); transition: background-color .15s var(--ease); }
   .entries li:hover { background: var(--raised); }
   .entry-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
