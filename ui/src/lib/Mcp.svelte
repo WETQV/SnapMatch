@@ -160,7 +160,7 @@
           <button type="button" class="btn small primary" onclick={() => open(null)}>Добавить сервер</button>
         </div>
         {#if data.servers.length === 0}
-          <p class="muted">Серверов нет. Добавь первый: для запуска процессом нужна команда (node, python, npx), для удалённого — адрес.</p>
+          <p class="muted">Серверов нет. Добавь первый: для запуска процессом нужна команда (node, python, npx), для удалённого нужен адрес.</p>
         {:else}
           <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

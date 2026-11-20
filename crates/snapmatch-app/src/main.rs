@@ -389,11 +389,54 @@ fn set_admins(app: State<'_, App>, admins: Vec<i64>) -> Result<BotSettings, Stri
     Ok(bot_settings_of(&app))
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct JournalEntry {
+    date: String,
+    time: String,
+    /// `error` / `warn` / `info`
+    level: &'static str,
+    text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct JournalView {
+    entries: Vec<JournalEntry>,
+    errors: usize,
+    warnings: usize,
+}
+
+/// Последние события работы (новые первыми). `all: false` — только ошибки и предупреждения.
+#[tauri::command]
+fn journal(all: bool) -> JournalView {
+    use snapmatch_bot::journal::JOURNAL;
+    let (errors, warnings) = JOURNAL.counts();
+    let entries = JOURNAL
+        .recent(!all)
+        .into_iter()
+        .map(|e| JournalEntry {
+            level: match e.level {
+                tracing::Level::ERROR => "error",
+                tracing::Level::WARN => "warn",
+                _ => "info",
+            },
+            date: e.date,
+            time: e.time,
+            text: e.text,
+        })
+        .collect();
+    JournalView { entries, errors, warnings }
+}
+
 fn main() {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .init();
+    {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+        // Журнал в памяти для раздела «Журнал» (тот же, что у меню в Telegram).
+        tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_target(false))
+            .with(snapmatch_bot::journal::JournalLayer)
+            .init();
+    }
     let dir = match DataDir::resolve() {
         Ok(d) => d,
         Err(e) => {
@@ -453,7 +496,8 @@ fn main() {
             secretary::delete_secretary,
             secretary::close_secretary_sessions,
             secretary::clear_secretary_history,
-            secretary::resolve_pending
+            secretary::resolve_pending,
+            journal
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).

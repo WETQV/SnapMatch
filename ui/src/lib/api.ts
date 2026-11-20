@@ -232,6 +232,12 @@ export interface SecretaryOwnerView {
   events: { owner: number | null; chat_id: number | null; status: string; details: string; created_at: string | null }[];
 }
 
+export interface JournalView {
+  entries: { date: string; time: string; level: "error" | "warn" | "info"; text: string }[];
+  errors: number;
+  warnings: number;
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -289,6 +295,7 @@ export const api = {
   closeSecretarySessions: (owner: number) => call<SecretaryOwnerView>("close_secretary_sessions", { owner }),
   clearSecretaryHistory: (owner: number) => call<SecretaryOwnerView>("clear_secretary_history", { owner }),
   resolvePending: (owner: number, id: number, send: boolean) => call<SecretaryOwnerView>("resolve_pending", { owner, id, send }),
+  journal: (all: boolean) => call<JournalView>("journal", { all }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };
