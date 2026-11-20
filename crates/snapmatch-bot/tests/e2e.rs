@@ -1254,3 +1254,57 @@ async fn secretary_owner_message_takes_over_session() {
         "собеседнику бот ничего не писал"
     );
 }
+
+#[tokio::test]
+async fn secretary_menu_admin_and_owner() {
+    let cmd = json!([{"type": "bot_command", "offset": 0, "length": 5}]);
+    let w = world_with(
+        json!([
+            {"update_id": 1, "message": text_msg(1, 7, "/menu", cmd.clone())},
+            {"update_id": 2, "callback_query": callback("c1", 7, "menu:admin_secretaries:open", 500)},
+            {"update_id": 3, "callback_query": callback("c2", 7, "menu:secretary:add", 500)},
+            {"update_id": 4, "message": text_msg(2, 7, "43", json!([]))},
+            {"update_id": 5, "callback_query": callback("c3", 7, "menu:secretary:mode:42", 500)},
+            {"update_id": 6, "callback_query": callback("c4", 7, "menu:secretary:toggle:42.stt", 500)},
+            // Владелец 42 (не админ) — своя карточка; попытка открыть чужую ведёт на свою.
+            {"update_id": 7, "callback_query": callback("c5", 42, "menu:secretary:enable:7", 501)},
+            // Посторонний — нет доступа.
+            {"update_id": 8, "callback_query": callback("c6", 99, "menu:secretary:view:42", 502)},
+        ]),
+        |s| s.admin_telegram_ids = vec![7],
+    )
+    .await;
+    {
+        let (conn, _) = snapmatch_core::db::open(&w.data.resolve_relative("database.db")).unwrap();
+        sec::save_profile(&conn, &sec::Profile::new(42)).unwrap();
+    }
+    let tg = &w.tg;
+    let rt = run_until(&w, async || {
+        calls(tg, "/answerCallbackQuery").await.len() >= 6
+    })
+    .await;
+
+    assert!(
+        rt.db.run(|c| sec::profile(c, 43)).await.unwrap().is_some(),
+        "профиль создан по ID"
+    );
+    let p = rt.db.run(|c| sec::profile(c, 42)).await.unwrap().unwrap();
+    assert_eq!(p.response_mode, "confirm", "draft → confirm");
+    assert!(p.media_stt_enabled);
+    assert!(p.enabled, "владелец включил свой секретарь");
+    assert!(
+        rt.db.run(|c| sec::profile(c, 7)).await.unwrap().is_none(),
+        "чужой профиль не создан и не тронут"
+    );
+    let toasts: Vec<String> = calls(&w.tg, "/answerCallbackQuery")
+        .await
+        .iter()
+        .filter_map(|a| a["text"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        toasts
+            .iter()
+            .any(|t| t == "Это только для администраторов."),
+        "{toasts:?}"
+    );
+}

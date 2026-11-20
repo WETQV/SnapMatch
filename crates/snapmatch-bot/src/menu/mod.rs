@@ -7,6 +7,7 @@ mod groups;
 mod journal_section;
 mod mcp_section;
 pub mod prompt;
+mod secretary_section;
 pub mod theme;
 mod voice_section;
 
@@ -45,6 +46,7 @@ enum Pending {
     Param(&'static str),
     Access(access_section::Input),
     Voice(voice_section::Input),
+    Secretary(secretary_section::Input),
 }
 
 #[derive(Debug, Default)]
@@ -225,6 +227,14 @@ fn main_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
                 Kind::Plain,
             ),
         ]);
+        if c.role == Role::SecretaryOwner {
+            rows.push(vec![t.button(
+                "secretaries",
+                "Мой секретарь",
+                "menu:secretary:view:0",
+                Kind::Plain,
+            )]);
+        }
     }
     if c.admin() && c.group {
         rows.push(vec![t.button(
@@ -958,7 +968,13 @@ async fn context<'a>(
         .run(move |c| users::ensure(c, id, username.as_deref(), Some(&first), last.as_deref()))
         .await?;
     let settings = rt.settings();
-    let role = access::role(&settings, Some(&user), from.id, None);
+    // Владелец секретаря видит свою карточку, даже если он не админ.
+    let owner = rt
+        .db
+        .run(move |c| snapmatch_core::store::secretary::profile(c, id))
+        .await?
+        .map(|_| id);
+    let role = access::role(&settings, Some(&user), from.id, owner);
     Ok(Ctx {
         rt,
         settings,
@@ -1071,7 +1087,8 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
     let section = parts.get(1).copied().unwrap_or("");
     let action = parts.get(2).copied().unwrap_or("");
     let arg = parts.get(3).copied().unwrap_or("");
-    let admin_only = !matches!(section, "root" | "history" | "user_settings" | "status");
+    let admin_only = !matches!(section, "root" | "history" | "user_settings" | "status")
+        && !(section == "secretary" && c.role == Role::SecretaryOwner);
     if admin_only && !c.admin() {
         rt.bot
             .answer_callback_query(&q.id, Some("Это только для администраторов."), true)
@@ -1297,6 +1314,19 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             let page = arg.parse().unwrap_or(0);
             show(&c, chat_id, edit, None, |_, t| journal_section::screen(t, all, page)).await
         }
+        ("secretary" | "admin_secretaries", _) => {
+            // 1.0.x: menu:admin_secretaries:{open,view,events,reset_confirm,reset}:ID
+            let action = match (section, action) {
+                ("admin_secretaries", "reset_confirm" | "reset") => "clear_confirm",
+                (_, a) => a,
+            };
+            let (t, input) = secretary_section::route(&c, chat_id, edit, action, arg).await?;
+            toast = t;
+            if let Some(what) = input {
+                MenuState::lock(&rt.menu.pending).insert(key, Pending::Secretary(what));
+            }
+            Ok(None)
+        }
         ("voice", _) => {
             let (t, input) = voice_section::route(&c, chat_id, edit, action, arg).await?;
             toast = t;
@@ -1467,6 +1497,9 @@ pub async fn consume_input(rt: &Arc<Runtime>, m: &Message) -> anyhow::Result<boo
         }
         Some(Pending::Access(what)) => return access_input(rt, m, from, what).await.map(|()| true),
         Some(Pending::Voice(what)) => return voice_input(rt, m, from, what).await.map(|()| true),
+        Some(Pending::Secretary(what)) => {
+            return secretary_input(rt, m, from, what).await.map(|()| true);
+        }
         None => return Ok(false),
     }
     let text = m.text.clone().unwrap_or_default();
@@ -1666,7 +1699,11 @@ async fn prompt_input(
                 }
             }
         }
-        Pending::EmojiPack | Pending::UserFind | Pending::Access(_) | Pending::Voice(_) => Ok(()),
+        Pending::EmojiPack
+        | Pending::UserFind
+        | Pending::Access(_)
+        | Pending::Voice(_)
+        | Pending::Secretary(_) => Ok(()),
     }
 }
 
@@ -1690,6 +1727,51 @@ pub mod test_hooks {
             .insert((user, chat), Pending::TemplateName)
             .is_none()
     }
+}
+
+/// Ввод для раздела «Секретари»: промпт или ID нового владельца.
+async fn secretary_input(
+    rt: &Arc<Runtime>,
+    m: &Message,
+    from: &snapmatch_telegram::types::User,
+    what: secretary_section::Input,
+) -> anyhow::Result<()> {
+    let c = context(rt, from, m.chat.kind).await?;
+    if !c.admin() && c.role != Role::SecretaryOwner {
+        return Ok(());
+    }
+    match secretary_section::apply_input(&c, what, m.text.as_deref().unwrap_or("")).await {
+        Ok((owner, note)) => {
+            rt.bot
+                .send_message(&SendMessage::new(m.chat.id, note).reply_to(m.message_id))
+                .await?;
+            let c = c.fresh();
+            if let Some(id) = secretary_section::show_card(&c, m.chat.id, None, None, owner).await?
+            {
+                let previous = MenuState::lock(&rt.menu.sessions).insert(
+                    (from.id, m.chat.id),
+                    Session {
+                        message_id: id,
+                        touched: Instant::now(),
+                    },
+                );
+                if let Some(prev) = previous {
+                    let _ = rt.bot.delete_message(m.chat.id, prev.message_id).await;
+                }
+            }
+        }
+        Err(e) => {
+            MenuState::lock(&rt.menu.pending)
+                .insert((from.id, m.chat.id), Pending::Secretary(what));
+            rt.bot
+                .send_message(
+                    &SendMessage::new(m.chat.id, format!("{e} Попробуй ещё раз."))
+                        .reply_to(m.message_id),
+                )
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 /// Ввод для раздела «Голос». Сообщение с ключом удаляется сразу, до любых проверок.
