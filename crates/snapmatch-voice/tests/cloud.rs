@@ -1,9 +1,8 @@
 #![allow(clippy::unwrap_used)]
-//! Настоящие файлы (сгенерированы ffmpeg один раз, лежат в fixtures) и поддельный сервер распознавания.
+//! Настоящее голосовое (OGG/Opus, сгенерировано ffmpeg один раз) и поддельный сервер распознавания.
 
 use snapmatch_core::secret::Secret;
 use snapmatch_core::settings::Settings;
-use snapmatch_voice::audio::{SAMPLE_RATE, decode_16k_mono};
 use snapmatch_voice::{MediaKind, SttError, Transcriber};
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -14,29 +13,6 @@ fn fixture(name: &str) -> Vec<u8> {
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()
-}
-
-/// 1,5 с синуса 440 Гц: длина ≈ 24000 отсчётов, есть сигнал.
-fn assert_tone(pcm: &[i16]) {
-    let secs = pcm.len() as f64 / f64::from(SAMPLE_RATE);
-    assert!((1.3..1.7).contains(&secs), "длительность {secs}");
-    let peak = pcm.iter().map(|x| i32::from(*x).abs()).max().unwrap();
-    assert!(peak > 3000, "пик {peak}");
-    // Частота по пересечениям нуля: ~440 Гц.
-    let mid = &pcm[pcm.len() / 4..pcm.len() * 3 / 4];
-    let crossings = mid.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
-    let hz = crossings as f64 / 2.0 / (mid.len() as f64 / f64::from(SAMPLE_RATE));
-    assert!((400.0..480.0).contains(&hz), "частота {hz}");
-}
-
-#[test]
-fn decodes_telegram_voice_ogg_opus() {
-    assert_tone(&decode_16k_mono(&fixture("voice.ogg")).unwrap());
-}
-
-#[test]
-fn decodes_video_note_mp4_aac() {
-    assert_tone(&decode_16k_mono(&fixture("note.mp4")).unwrap());
 }
 
 fn settings(base: &str) -> Settings {
@@ -63,10 +39,7 @@ async fn custom_server_gets_file_as_is() {
         )
         .mount(&srv)
         .await;
-    let t = Transcriber::new(
-        snapmatch_llm::client::http_client().unwrap(),
-        std::env::temp_dir(),
-    );
+    let t = Transcriber::new(snapmatch_llm::client::http_client().unwrap());
     let voice = fixture("voice.ogg");
     let r = t
         .transcribe(&settings(&srv.uri()), voice.clone(), MediaKind::Voice)
@@ -93,10 +66,7 @@ async fn errors_are_typed() {
         )
         .mount(&srv)
         .await;
-    let t = Transcriber::new(
-        snapmatch_llm::client::http_client().unwrap(),
-        std::env::temp_dir(),
-    );
+    let t = Transcriber::new(snapmatch_llm::client::http_client().unwrap());
     let s = settings(&srv.uri());
     match t
         .transcribe(&s, fixture("voice.ogg"), MediaKind::Voice)
@@ -118,11 +88,9 @@ async fn errors_are_typed() {
     ));
     let mut vosk = s.clone();
     vosk.stt_engine = "vosk".into();
-    // libvosk в тестовом окружении нет — понятная ошибка, не паника.
-    if let Err(e) = t
-        .transcribe(&vosk, fixture("voice.ogg"), MediaKind::Voice)
-        .await
-    {
-        assert!(matches!(e, SttError::Vosk(_)), "{e:?}");
-    }
+    assert!(matches!(
+        t.transcribe(&vosk, fixture("voice.ogg"), MediaKind::Voice)
+            .await,
+        Err(SttError::UnknownEngine(_))
+    ));
 }

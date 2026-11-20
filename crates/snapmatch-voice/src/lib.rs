@@ -1,16 +1,13 @@
 //! Распознавание голосовых и кружочков. Порт `utils/voice_processor.py`.
 //!
 //! Движки (`stt_engine`, как в 1.0.x):
-//! - `vosk` — локально, модель Vosk на этой машине (без ffmpeg: аудио декодируется в Rust);
 //! - `custom` — свой сервер с OpenAI-совместимым API: локальный whisper.cpp,
-//!   faster-whisper, speaches и т. п. или любой удалённый;
-//! - `openai`, `groq` — облако. Файл уходит как есть (OGG/MP4), без перекодирования.
+//!   faster-whisper, speaches и т. п. на этой машине или любой удалённый;
+//! - `openai`, `groq` — облако.
+//!
+//! Файл уходит как есть (OGG/MP4), без перекодирования и без ffmpeg.
+//! Vosk из 1.0.x не переносится (решение владельца): в настройках он даёт понятную ошибку.
 
-pub mod audio;
-pub mod vosk;
-
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use snapmatch_core::settings::Settings;
@@ -18,7 +15,6 @@ use snapmatch_core::settings::Settings;
 const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const GROQ_BASE_URL: &str = "https://api.groq.com/openai/v1";
 const CLOUD_TIMEOUT: Duration = Duration::from_secs(180);
-const VOSK_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaKind {
@@ -44,16 +40,16 @@ impl MediaKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {
-    Vosk,
+    Custom,
     OpenAi,
     Groq,
-    Custom,
 }
 
 impl Engine {
+    pub const ALL: [Self; 3] = [Self::Custom, Self::OpenAi, Self::Groq];
+
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s.trim() {
-            "vosk" => Self::Vosk,
             "openai" => Self::OpenAi,
             "groq" => Self::Groq,
             "custom" => Self::Custom,
@@ -63,7 +59,6 @@ impl Engine {
 
     pub fn key(self) -> &'static str {
         match self {
-            Self::Vosk => "vosk",
             Self::OpenAi => "openai",
             Self::Groq => "groq",
             Self::Custom => "custom",
@@ -72,15 +67,18 @@ impl Engine {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Vosk => "Vosk (на этом компьютере)",
             Self::OpenAi => "OpenAI",
             Self::Groq => "Groq",
             Self::Custom => "Свой сервер (локальный или удалённый)",
         }
     }
+}
 
-    pub fn is_local(self) -> bool {
-        matches!(self, Self::Vosk)
+fn unknown_engine(name: &str) -> String {
+    if name.trim() == "vosk" {
+        "Vosk больше не поддерживается: выберите свой сервер (например, локальный whisper.cpp), OpenAI или Groq".into()
+    } else {
+        format!("неизвестный движок распознавания «{name}»")
     }
 }
 
@@ -88,14 +86,10 @@ impl Engine {
 pub enum SttError {
     #[error("распознавание выключено")]
     Disabled,
-    #[error("неизвестный движок распознавания «{0}»")]
+    #[error("{}", unknown_engine(.0))]
     UnknownEngine(String),
     #[error("{0}")]
     Config(String),
-    #[error("Vosk недоступен: {0}")]
-    Vosk(String),
-    #[error(transparent)]
-    Decode(#[from] audio::DecodeError),
     #[error("файл больше лимита {0} МБ")]
     TooLarge(u32),
     #[error("ошибка {engine}: {message}")]
@@ -110,13 +104,10 @@ pub enum SttError {
 }
 
 impl SttError {
-    /// Что сказать пользователю в чате (без технических подробностей и путей).
+    /// Что сказать пользователю в чате (без технических подробностей).
     pub fn user_message(&self) -> &'static str {
         match self {
             Self::Disabled => "Поддержка голосовых сообщений и кружочков отключена в настройках.",
-            Self::Vosk(_) => {
-                "Локальное распознавание речи (Vosk) не настроено. Владельцу бота нужно установить Vosk и модель или выбрать другой движок в разделе «Голос»."
-            }
             Self::TooLarge(_) => "Сообщение слишком длинное для распознавания.",
             Self::Config(_) | Self::UnknownEngine(_) => {
                 "Распознавание речи настроено не до конца. Владельцу бота стоит заглянуть в раздел «Голос»."
@@ -154,64 +145,32 @@ pub fn looks_like_hallucination(text: &str) -> bool {
         || t.starts_with("subtitle by")
 }
 
-#[derive(Debug)]
-pub struct Transcriber {
-    http: reqwest::Client,
-    /// Каталог данных: от него считаются относительные пути (модель Vosk, библиотека).
-    base_dir: PathBuf,
-    vosk: Arc<vosk::Vosk>,
-}
-
 /// Итог распознавания.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     pub text: String,
     pub engine: Engine,
-    pub duration_sec: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Transcriber {
+    http: reqwest::Client,
 }
 
 impl Transcriber {
-    pub fn new(http: reqwest::Client, base_dir: PathBuf) -> Self {
-        Self {
-            http,
-            base_dir,
-            vosk: Arc::default(),
-        }
+    pub fn new(http: reqwest::Client) -> Self {
+        Self { http }
     }
 
-    pub fn model_path(&self, s: &Settings) -> PathBuf {
-        let p = Path::new(s.stt_model_path.trim());
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            self.base_dir.join(p)
-        }
-    }
-
-    /// Готов ли выбранный движок (для меню). `Ok` — короткое описание, `Err` — что не так.
+    /// Готов ли выбранный движок (для меню). `Ok` — куда пойдёт запрос, `Err` — что не так.
     pub fn check(&self, s: &Settings) -> Result<String, String> {
-        let engine = Engine::parse(&s.stt_engine)
-            .ok_or_else(|| format!("неизвестный движок «{}»", s.stt_engine))?;
-        match engine {
-            Engine::Vosk => {
-                let model = self.model_path(s);
-                let lib = self.vosk.library(&self.base_dir, &model)?;
-                if !model.is_dir() {
-                    return Err(format!("нет модели: {}", model.display()));
-                }
-                Ok(format!(
-                    "библиотека {}, модель {}",
-                    lib.display(),
-                    model.display()
-                ))
-            }
-            _ => cloud_config(s, engine)
-                .map(|c| format!("{} · модель {}", c.base_url, c.model))
-                .map_err(|e| e.to_string()),
-        }
+        let engine = Engine::parse(&s.stt_engine).ok_or_else(|| unknown_engine(&s.stt_engine))?;
+        cloud_config(s, engine)
+            .map(|c| format!("{} · модель {}", c.base_url, c.model))
+            .map_err(|e| e.to_string())
     }
 
-    /// Распознать голосовое или кружочек. Пустая строка — речь не найдена.
+    /// Распознать голосовое или кружочек. Пустой текст — речь не найдена.
     pub async fn transcribe(
         &self,
         s: &Settings,
@@ -227,42 +186,15 @@ impl Transcriber {
         if bytes.len() as u64 > u64::from(limit_mb) * 1024 * 1024 {
             return Err(SttError::TooLarge(limit_mb));
         }
-        let (text, duration_sec) = match engine {
-            Engine::Vosk => {
-                let vosk = Arc::clone(&self.vosk);
-                let (base, model) = (self.base_dir.clone(), self.model_path(s));
-                let job =
-                    tokio::task::spawn_blocking(move || -> Result<(String, f64), SttError> {
-                        let pcm = audio::decode_16k_mono(&bytes)?;
-                        let secs = audio::duration_secs(&pcm);
-                        let text = vosk
-                            .transcribe(&base, &model, &pcm)
-                            .map_err(SttError::Vosk)?;
-                        Ok((text, secs))
-                    });
-                let (text, secs) = tokio::time::timeout(VOSK_TIMEOUT, job)
-                    .await
-                    .map_err(|_| SttError::Timeout(VOSK_TIMEOUT.as_secs()))?
-                    .map_err(|e| SttError::Vosk(e.to_string()))??;
-                (text, Some(secs))
-            }
-            _ => {
-                let cfg = cloud_config(s, engine)?;
-                (transcribe_http(&self.http, &cfg, bytes, kind).await?, None)
-            }
-        };
-        let text = clean_text(&text);
+        let cfg = cloud_config(s, engine)?;
+        let text = clean_text(&transcribe_http(&self.http, &cfg, bytes, kind).await?);
         if looks_like_hallucination(&text) {
             tracing::warn!(
                 len = text.chars().count(),
                 "распознавание вернуло подозрительно шаблонный текст"
             );
         }
-        Ok(Transcript {
-            text,
-            engine,
-            duration_sec,
-        })
+        Ok(Transcript { text, engine })
     }
 }
 
@@ -295,11 +227,6 @@ pub fn cloud_config(s: &Settings, engine: Engine) -> Result<CloudConfig, SttErro
             s.stt_custom_key.expose().trim().to_owned(),
             s.stt_custom_model.trim().to_owned(),
         ),
-        Engine::Vosk => {
-            return Err(SttError::Config(
-                "Vosk работает локально, без адреса".into(),
-            ));
-        }
     };
     if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
         return Err(SttError::Config(
@@ -414,5 +341,10 @@ mod tests {
         assert!(cloud_config(&s, Engine::Custom).is_err());
         assert_eq!(Engine::parse("groq"), Some(Engine::Groq));
         assert_eq!(Engine::parse("whisper"), None);
+        assert!(
+            SttError::UnknownEngine("vosk".into())
+                .to_string()
+                .contains("больше не поддерживается")
+        );
     }
 }

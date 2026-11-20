@@ -118,7 +118,7 @@ impl Default for Settings {
             ui_frameless: cfg!(target_os = "linux"),
             ui_animations: true,
             stt_enabled: false,
-            stt_engine: "vosk".into(),
+            stt_engine: "custom".into(),
             stt_model_path: "assets/models/stt/vosk".into(),
             stt_annotate: false,
             stt_openai_key: Secret::default(),

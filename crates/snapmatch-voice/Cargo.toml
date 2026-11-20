@@ -7,13 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-libloading = "0.9"
-ogg = "0.9"
 reqwest = { workspace = true }
-ropus = "0.12"
 serde_json = { workspace = true }
 snapmatch-core = { workspace = true }
-symphonia = { version = "0.6", default-features = false, features = ["isomp4", "aac", "ogg", "wav", "pcm"] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

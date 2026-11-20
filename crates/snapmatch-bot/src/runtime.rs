@@ -283,7 +283,7 @@ impl Runtime {
             }),
             Arc::new(Heuristic),
         ));
-        let voice = Transcriber::new(http.clone(), dir.root().to_path_buf());
+        let voice = Transcriber::new(http.clone());
         let rt = Arc::new(Self {
             bot,
             identity,
