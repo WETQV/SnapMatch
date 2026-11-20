@@ -13,7 +13,7 @@ function readLocal(): Appearance | null {
   }
 }
 
-export const look = $state<Appearance>(readLocal() ?? { theme: "system", accent: "brand", animations: true });
+export const look = $state<Appearance>(readLocal() ?? { theme: "system", accent: "brand", animations: true, frameless: true });
 
 export function apply(): void {
   const root = document.documentElement;

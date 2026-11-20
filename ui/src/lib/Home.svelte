@@ -173,10 +173,10 @@
 </div>
 
 <style>
-  .home { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+  .home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
   @media (max-width: 900px) { .home { grid-template-columns: 1fr; } }
 
-  .status { display: grid; gap: 16px; }
+  .status { display: grid; gap: 16px; align-content: start; }
   .state { display: flex; align-items: center; gap: 12px; }
   .state h1 { font-size: 28px; line-height: 1.2; }
   .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; transition: background-color .2s var(--ease); }
@@ -191,7 +191,7 @@
   .facts dd { margin: 0; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .unit { font-size: 14px; color: var(--muted); font-weight: 400; }
 
-  .answers { display: grid; gap: 12px; }
+  .answers { display: grid; gap: 12px; grid-template-rows: auto minmax(0, 1fr); align-content: start; }
   .answers h2 { font-size: 17px; }
   .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; max-height: calc(100vh - 220px); overflow: auto; }
   .feed li { display: grid; gap: 4px; }

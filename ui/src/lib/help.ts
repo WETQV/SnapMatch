@@ -49,6 +49,14 @@ export const HELP = {
     title: "Анимации",
     text: "Плавные переходы между разделами, переезд строк в списках, докручивание чисел. Без них остаётся только смена цвета.",
   },
+  "look.frameless": {
+    section: "Оформление",
+    title: "Своя рамка окна",
+    text: "Заголовок и кнопки окна рисует SnapMatch. Выключи, если привычнее системная рамка.",
+  },
+  "window.minimize": { section: "Окно", title: "Свернуть", text: "Убрать окно в панель задач. Бот продолжает работать." },
+  "window.maximize": { section: "Окно", title: "Развернуть", text: "На весь экран или обратно. Двойной щелчок по полосе сверху делает то же." },
+  "window.close": { section: "Окно", title: "Закрыть", text: "Закрыть SnapMatch. Работающий бот остановится вместе с окном." },
 } satisfies Record<string, Help>;
 
 export type HelpId = keyof typeof HELP;

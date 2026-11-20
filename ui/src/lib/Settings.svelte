@@ -1,6 +1,7 @@
 <script lang="ts">
   // Настройки. Пока здесь только оформление; остальные группы приедут со своими экранами.
   import { BRAND, PRESETS, isHex } from "./accent";
+  import { inApp } from "./api";
   import { THEMES, look, update } from "./appearance.svelte";
   import { tip } from "./tooltip";
 
@@ -82,6 +83,21 @@
         use:tip={"look.animations"}
       ><span class="track" aria-hidden="true"></span>{look.animations ? "Включены" : "Выключены"}</button>
     </div>
+
+    {#if inApp}
+      <div class="row">
+        <span class="label" id="frame-label">Рамка окна</span>
+        <button
+          type="button"
+          class="switch"
+          role="switch"
+          aria-checked={look.frameless}
+          aria-labelledby="frame-label"
+          onclick={() => set({ frameless: !look.frameless })}
+          use:tip={"look.frameless"}
+        ><span class="track" aria-hidden="true"></span>{look.frameless ? "Своя" : "Системная"}</button>
+      </div>
+    {/if}
 
     {#if saveError}<p class="problem" role="alert">{saveError}</p>{/if}
   </section>

@@ -213,6 +213,8 @@ struct Appearance {
     theme: String,
     accent: String,
     animations: bool,
+    /// Своя рамка окна (`ui_frameless` из 1.0.x): заголовок и кнопки рисует приложение.
+    frameless: bool,
 }
 
 #[tauri::command]
@@ -226,17 +228,22 @@ fn appearance(app: State<'_, App>) -> Appearance {
         theme,
         accent: s.ui_accent.clone(),
         animations: s.ui_animations,
+        frameless: s.ui_frameless,
     }
 }
 
 #[tauri::command]
-fn set_appearance(app: State<'_, App>, value: Appearance) -> Result<(), String> {
+fn set_appearance(handle: AppHandle, app: State<'_, App>, value: Appearance) -> Result<(), String> {
+    if let Some(w) = handle.get_webview_window("main") {
+        let _ = w.set_decorations(!value.frameless);
+    }
     let store = SettingsStore::open(app.dir.clone()).map_err(|e| e.to_string())?;
     let (mut s, _) = store.load().map_err(|e| e.to_string())?;
     s.ui_theme = serde_json::from_value(serde_json::Value::String(value.theme))
         .map_err(|e| e.to_string())?;
     s.ui_accent = value.accent;
     s.ui_animations = value.animations;
+    s.ui_frameless = value.frameless;
     store.save(&s).map_err(|e| e.to_string())
 }
 
@@ -266,6 +273,12 @@ fn main() {
             set_appearance
         ])
         .setup(|app| {
+            // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).
+            let frameless = read_settings(&app.state::<App>().dir)
+                .map_or(cfg!(target_os = "linux"), |s| s.ui_frameless);
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_decorations(!frameless);
+            }
             let handle = app.handle().clone();
             // Раз в секунду, только пока бот работает: счётчики и время работы живые.
             tauri::async_runtime::spawn(async move {

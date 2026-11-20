@@ -38,6 +38,8 @@ export interface Appearance {
   /** "brand", "system" или #rrggbb */
   accent: string;
   animations: boolean;
+  /** Своя рамка окна вместо системной. */
+  frameless: boolean;
 }
 
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */

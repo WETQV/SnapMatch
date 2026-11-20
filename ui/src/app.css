@@ -15,6 +15,7 @@
   --shadow-seg: 0 1px 2px rgb(0 0 0 / 0.08);
   --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.2);
   --mask-solid: #000; /* для маски важна только непрозрачность */
+  --on-error: #FFFFFF;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
