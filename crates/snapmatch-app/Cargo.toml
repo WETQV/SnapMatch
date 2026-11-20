@@ -20,6 +20,7 @@ serde = { workspace = true }
 rusqlite = { workspace = true }
 serde_json = { workspace = true }
 snapmatch-llm = { workspace = true }
+snapmatch-mcp = { workspace = true }
 snapmatch-telegram = { workspace = true }
 snapmatch-voice = { workspace = true }
 snapmatch-bot = { workspace = true }

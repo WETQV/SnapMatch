@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chats;
+mod mcp;
 mod models;
 mod prompt;
 mod voice;
@@ -148,6 +149,8 @@ fn start_bot(handle: AppHandle, app: State<'_, App>) -> Result<(), String> {
     emit_status(&handle);
     let dir = app.dir.clone();
     tauri::async_runtime::spawn(async move {
+        // Процессы MCP, запущенные окном, закрываются: подключения переходят к боту.
+        mcp::release_idle(&handle.state::<mcp::IdleHost>()).await;
         let result = Runtime::start(dir).await;
         let app = handle.state::<App>();
         match result {
@@ -402,6 +405,7 @@ fn main() {
             dir,
             bot: Mutex::new(Bot::Stopped { error: None }),
         })
+        .manage(mcp::IdleHost::default())
         .invoke_handler(tauri::generate_handler![
             status,
             start_bot,
@@ -433,7 +437,14 @@ fn main() {
             prompt::set_placeholder_default,
             voice::voice,
             voice::set_voice,
-            voice::clear_transcriptions
+            voice::clear_transcriptions,
+            mcp::mcp,
+            mcp::set_mcp,
+            mcp::save_server,
+            mcp::delete_server,
+            mcp::connect_server,
+            mcp::stop_server,
+            mcp::set_tool_confirm
         ])
         .setup(|app| {
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).
@@ -458,10 +469,12 @@ fn main() {
         })
         .on_window_event(|window, event| {
             // Закрытие окна останавливает бота корректно (не обрывая ответы на середине).
-            if let tauri::WindowEvent::CloseRequested { .. } = event
-                && let Bot::Running(rt) = &*lock(&window.state::<App>())
-            {
-                rt.shutdown.cancel();
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Bot::Running(rt) = &*lock(&window.state::<App>()) {
+                    rt.shutdown.cancel();
+                }
+                // Серверы MCP, запущенные окном, не должны пережить приложение.
+                tauri::async_runtime::block_on(mcp::release_idle(&window.state::<mcp::IdleHost>()));
             }
         })
         .run(tauri::generate_context!());

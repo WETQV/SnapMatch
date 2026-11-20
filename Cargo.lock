@@ -3588,6 +3588,7 @@ dependencies = [
  "snapmatch-bot",
  "snapmatch-core",
  "snapmatch-llm",
+ "snapmatch-mcp",
  "snapmatch-telegram",
  "snapmatch-voice",
  "tauri",

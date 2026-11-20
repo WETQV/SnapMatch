@@ -168,6 +168,41 @@ export interface VoicePatch {
   enabled?: boolean; engine?: string; annotate?: boolean; key?: string; base_url?: string; model?: string; max_upload_mb?: number;
 }
 
+export interface McpEnvVar { name: string; value: string; secret: boolean; set: boolean }
+export interface McpTool { name: string; description: string; confirm: boolean }
+export interface McpServer {
+  index: number;
+  name: string;
+  enabled: boolean;
+  transport: string;
+  command: string;
+  args: string[];
+  cwd: string;
+  url: string;
+  env: McpEnvVar[];
+  auto_start: boolean;
+  access: { admin: boolean; private: boolean; group: boolean; secretary: boolean };
+  description: string;
+  tools: McpTool[];
+  connected: boolean;
+  status: { server: string; status: string; details: string; tools: number; updated_at: string | null } | null;
+}
+export interface McpView {
+  enabled: boolean;
+  timeout: number;
+  max_calls: number;
+  max_chars: number;
+  servers: McpServer[];
+  calls: { server: string; tool: string; status: string; error: string; duration_ms: number | null; created_at: string | null }[];
+  denials: { server: string; tool: string; actor: number | null; reason: string; created_at: string | null }[];
+  running: boolean;
+}
+export interface McpServerInput {
+  name: string; enabled: boolean; transport: string; command: string; args: string[]; cwd: string; url: string;
+  env: { name: string; value: string | null }[]; auto_start: boolean;
+  admin: boolean; private: boolean; group: boolean; secretary: boolean; description: string;
+}
+
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
 
@@ -210,6 +245,13 @@ export const api = {
   voice: () => call<VoiceView>("voice"),
   setVoice: (patch: VoicePatch) => call<VoiceView>("set_voice", { patch }),
   clearTranscriptions: () => call<VoiceView>("clear_transcriptions"),
+  mcp: () => call<McpView>("mcp"),
+  setMcp: (p: { enabled?: boolean; timeout?: number; maxCalls?: number; maxChars?: number }) => call<McpView>("set_mcp", p),
+  saveServer: (index: number | null, server: McpServerInput) => call<McpView>("save_server", { index, server }),
+  deleteServer: (index: number) => call<McpView>("delete_server", { index }),
+  connectServer: (index: number) => call<McpView>("connect_server", { index }),
+  stopServer: (index: number) => call<McpView>("stop_server", { index }),
+  setToolConfirm: (index: number, tool: string, confirm: boolean) => call<McpView>("set_tool_confirm", { index, tool, confirm }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
 };

@@ -131,7 +131,7 @@ pub fn upsert_server_status(
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ServerStatus {
     pub server: String,
     pub status: String,
@@ -154,7 +154,7 @@ pub fn server_statuses(c: &Connection) -> rusqlite::Result<Vec<ServerStatus>> {
     .collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CallRow {
     pub server: String,
     pub tool: String,
@@ -179,7 +179,7 @@ pub fn recent_calls(c: &Connection, limit: usize) -> rusqlite::Result<Vec<CallRo
     .collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct DenialRow {
     pub server: String,
     pub tool: String,

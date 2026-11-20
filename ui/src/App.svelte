@@ -11,15 +11,17 @@
   import Models from "./lib/Models.svelte";
   import Prompt from "./lib/Prompt.svelte";
   import Voice from "./lib/Voice.svelte";
+  import Mcp from "./lib/Mcp.svelte";
   import Settings from "./lib/Settings.svelte";
 
-  type Section = "home" | "chats" | "models" | "prompt" | "voice" | "settings";
+  type Section = "home" | "chats" | "models" | "prompt" | "voice" | "mcp" | "settings";
   const SECTIONS: { id: Section; name: string }[] = [
     { id: "home", name: "Главная" },
     { id: "chats", name: "Чаты" },
     { id: "models", name: "Модели" },
     { id: "prompt", name: "Промпт" },
     { id: "voice", name: "Голос" },
+    { id: "mcp", name: "MCP" },
     { id: "settings", name: "Настройки" },
   ];
 
@@ -74,6 +76,8 @@
           <Prompt />
         {:else if section === "voice"}
           <Voice />
+        {:else if section === "mcp"}
+          <Mcp />
         {:else}
           <Settings />
         {/if}
