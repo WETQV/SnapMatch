@@ -733,3 +733,14 @@ async fn access_admins_and_bot_policy() {
     );
     assert_eq!(rt.settings().admin_telegram_ids, vec![7, 12345]);
 }
+
+#[tokio::test]
+async fn journal_shows_problems() {
+    use snapmatch_bot::journal::{Entry, JOURNAL};
+    JOURNAL.push(Entry { time: "12:00:00".into(), date: "20.11".into(), level: tracing::Level::ERROR, text: "модель m недоступна <тест>".into() });
+    let w = world_with(json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:logs:open", 500)}]), |s| s.admin_telegram_ids = vec![7]).await;
+    let tg = &w.tg;
+    run_until(&w, async || !calls(tg, "/answerCallbackQuery").await.is_empty()).await;
+    let text = calls(&w.tg, "/editMessageText").await[0]["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("только проблемы") && text.contains("🔴") && text.contains("модель m недоступна &lt;тест&gt;"), "{text}");
+}

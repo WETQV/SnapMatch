@@ -4,6 +4,7 @@
 
 mod access_section;
 mod groups;
+mod journal_section;
 pub mod prompt;
 pub mod theme;
 
@@ -251,6 +252,14 @@ fn summary_screen(c: &Ctx<'_>, t: &Theme) -> Screen {
             compact(s.output_tokens.load(Ordering::Relaxed))
         ),
         format!("Очередь: отвечаю на {running}, ждут {pending}"),
+        {
+            let (errors, warnings) = crate::journal::JOURNAL.counts();
+            if errors + warnings == 0 {
+                "Журнал: без проблем".to_owned()
+            } else {
+                format!("Журнал: ошибок {errors}, предупреждений {warnings}")
+            }
+        },
         String::new(),
         "<b>Модели</b>".into(),
     ];
@@ -1272,6 +1281,12 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
         ("gen", _) => {
             MenuState::lock(&rt.menu.pending).remove(&key);
             show(&c, chat_id, edit, None, |c, t| prompt::generation_screen(t, &c.settings)).await
+        }
+        ("logs" | "actions", _) => {
+            // 1.0.x: menu:logs:open, menu:logs:page:N, menu:actions:open
+            let all = action == "all" || section == "actions";
+            let page = arg.parse().unwrap_or(0);
+            show(&c, chat_id, edit, None, |_, t| journal_section::screen(t, all, page)).await
         }
         ("groups" | "group", _) => {
             toast = groups::route(&c, chat_id, edit, section, action, arg).await?;

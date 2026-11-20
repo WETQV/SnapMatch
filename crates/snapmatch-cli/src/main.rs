@@ -21,10 +21,18 @@ use snapmatch_core::settings::{Settings, SettingsStore};
 const USAGE: &str = "использование: snapmatch-headless [--data-dir DIR] <check|upgrade|run|ask [--model ID] [--no-stream] ТЕКСТ|version>";
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .init();
+    {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+        tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stderr)
+                    .with_target(false),
+            )
+            .with(snapmatch_bot::journal::JournalLayer)
+            .init();
+    }
     match run() {
         Ok(code) => code,
         Err(e) => {
