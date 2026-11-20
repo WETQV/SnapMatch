@@ -106,3 +106,10 @@ button:disabled { cursor: not-allowed; }
 .tip.on { opacity: 1; transform: none; }
 .tip strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .tip span { display: block; font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+/* Текст в одну строку: без «…» и резкого обреза, конец растворяется, если не влез. */
+.fade-end { white-space: nowrap; overflow: hidden; min-width: 0; }
+.fade-end.is-clipped {
+  -webkit-mask-image: linear-gradient(to right, var(--mask-solid) calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, var(--mask-solid) calc(100% - 32px), transparent);
+}

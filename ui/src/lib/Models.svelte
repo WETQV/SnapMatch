@@ -5,6 +5,8 @@
   import { api, inApp, type ModelInput, type ModelView, type ModelsView, type ReasoningMode, type ReasoningProvider } from "./api";
   import { motionOn } from "./appearance.svelte";
   import { fadeScroll } from "./fade";
+  import { fadeOverflow } from "./clip";
+  import Select from "./Select.svelte";
   import Switch from "./Switch.svelte";
   import { tip } from "./tooltip";
   import UnitField from "./UnitField.svelte";
@@ -171,8 +173,8 @@
               <li class="item" class:selected={selected === m.id} animate:flip={{ duration: d(220) }}>
                 <Switch checked={m.active} labelledby={`m-${m.id}`} on="" off="" onchange={(v) => toggleActive(m, v)} />
                 <button type="button" class="pick" id={`m-${m.id}`} aria-current={selected === m.id ? "true" : undefined} onclick={() => open(m)}>
-                  <span class="name mono">{m.id}</span>
-                  <span class="meta">
+                  <span class="name mono" use:fadeOverflow>{m.id}</span>
+                  <span class="meta" use:fadeOverflow>
                     {host(m.base_url)}{#if m.supports_vision}, видит картинки{/if}
                   </span>
                 </button>
@@ -263,10 +265,8 @@
             {#if thinks}
               <div class="grid2">
                 <div class="field">
-                  <label for="f-prov">Как передавать</label>
-                  <select id="f-prov" bind:value={form.reasoning_provider}>
-                    {#each PROVIDERS as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-                  </select>
+                  <span class="flabel" id="f-prov-label">Как передавать</span>
+                  <Select id="f-prov" labelledby="f-prov-label" options={PROVIDERS.map((p) => ({ value: p.id, label: p.name }))} bind:value={form.reasoning_provider} />
                 </div>
                 {#if form.reasoning_provider === "anthropic_budget"}
                   <div class="field">
@@ -329,8 +329,8 @@
   .item:hover { background: var(--raised); }
   .item.selected { background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }
   .pick { display: grid; gap: 2px; text-align: left; border: 0; background: none; padding: 4px 0; min-width: 0; }
-  .name { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { font-size: 14px; color: var(--text); }
+  .meta { font-size: 12px; color: var(--muted); }
   .nums { display: grid; justify-items: end; gap: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .now { color: var(--muted); }
   .now.busy { color: var(--accent); }
@@ -339,12 +339,12 @@
   .field { display: grid; gap: 4px; min-width: 0; }
   .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
   @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
-  input:not([type="number"]), select {
+  input:not([type="number"]) {
     width: 100%; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-panel);
     background: var(--bg); font-size: 14px; outline: none; transition: border-color .15s var(--ease);
   }
   input.mono { font-family: var(--font-mono); font-size: 13px; }
-  input:not([type="number"]):focus, select:focus { border-color: var(--accent); }
+  input:not([type="number"]):focus { border-color: var(--accent); }
   .seg { justify-self: start; }
 
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
