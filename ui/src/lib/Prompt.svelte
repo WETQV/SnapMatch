@@ -4,6 +4,7 @@
   import { api, inApp, type PromptEntry, type PromptView } from "./api";
   import { fadeOverflow } from "./clip";
   import { fadeScroll } from "./fade";
+  import { caretXY } from "./caret";
   import { ago } from "./format";
   import { tip } from "./tooltip";
   import UnitField from "./UnitField.svelte";
@@ -66,6 +67,86 @@
     void run(api.savePrompt(e.text), `${what} применён, прежний промпт перенесён в «Прошлые версии».`);
   }
 
+  // ── Плейсхолдеры: кнопка со списком и автодополнение после «{{» ──
+  let menuOpen = $state(false);
+  let menuQuery = $state("");
+  let menuActive = $state(0);
+  /** Автодополнение: позиция «{{» в тексте, фильтр, координаты под курсором. */
+  let ac = $state<{ start: number; filter: string; x: number; y: number } | null>(null);
+  let acActive = $state(0);
+
+  const all = $derived(data?.placeholders ?? []);
+  const menuItems = $derived(all.filter((p) => !menuQuery.trim() || `${p.key} ${p.description}`.toLowerCase().includes(menuQuery.trim().toLowerCase())));
+  const acItems = $derived(ac ? all.filter((p) => p.key.startsWith(ac!.filter.toLowerCase())) : []);
+
+  function detect(): void {
+    const el = editor;
+    if (!el) return;
+    const pos = el.selectionStart;
+    const m = el.value.slice(0, pos).match(/\{\{\s*(\w*)$/);
+    if (!m || el.selectionEnd !== pos) {
+      ac = null;
+      return;
+    }
+    const { x, y, line } = caretXY(el, pos);
+    const next = { start: pos - m[0].length, filter: m[1], x: Math.min(x, el.clientWidth - 260), y: y + line + 4 };
+    if (!ac || ac.filter !== next.filter) acActive = 0;
+    ac = next;
+  }
+
+  function pickAc(key: string): void {
+    const el = editor;
+    if (!el || !ac) return;
+    const token = `{{${key}}}`;
+    const end = el.selectionStart;
+    draft = draft.slice(0, ac.start) + token + draft.slice(end);
+    const caret = ac.start + token.length;
+    ac = null;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  }
+
+  function editorKey(e: KeyboardEvent): void {
+    if (!ac || acItems.length === 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      acActive = (acActive + (e.key === "ArrowDown" ? 1 : -1) + acItems.length) % acItems.length;
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      pickAc(acItems[acActive].key);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      ac = null;
+    }
+  }
+
+  function menuKey(e: KeyboardEvent): void {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (menuItems.length) menuActive = (menuActive + (e.key === "ArrowDown" ? 1 : -1) + menuItems.length) % menuItems.length;
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const it = menuItems[menuActive];
+      if (it) {
+        menuOpen = false;
+        insert(it.key);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      menuOpen = false;
+    }
+  }
+
+  function outside(node: HTMLElement) {
+    const h = (e: PointerEvent) => {
+      if (menuOpen && !node.contains(e.target as Node)) menuOpen = false;
+    };
+    document.addEventListener("pointerdown", h, true);
+    return { destroy: () => document.removeEventListener("pointerdown", h, true) };
+  }
+
   function insert(key: string): void {
     const token = `{{${key}}}`;
     const el = editor;
@@ -104,29 +185,73 @@
     <div class="split fill">
       <section class="panel editor-panel" aria-labelledby="editor-title">
         <div class="editor-head">
-          <h2 id="editor-title">Системный промпт</h2>
-          <span class="muted small">
-            {draft.length.toLocaleString("ru-RU")} симв.{#if data.updated_at}, сохранён {ago(data.updated_at, false)}{/if}
-          </span>
+          <div class="title">
+            <h2 id="editor-title">Системный промпт</h2>
+            <span class="muted small">
+              {draft.length.toLocaleString("ru-RU")} симв.{#if data.updated_at}, сохранён {ago(data.updated_at, false)}{/if}
+            </span>
+          </div>
+          <div class="ph-menu" use:outside>
+            <button
+              type="button"
+              class="btn small"
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              onclick={() => { menuOpen = !menuOpen; menuQuery = ""; menuActive = 0; }}
+            >Вставить плейсхолдер</button>
+            {#if menuOpen}
+              <div class="ph-pop" role="dialog" aria-label="Плейсхолдеры">
+                <label class="sr-only" for="ph-search">Поиск плейсхолдера</label>
+                <!-- svelte-ignore a11y_autofocus -->
+                <input id="ph-search" class="ph-search" placeholder="Поиск" bind:value={menuQuery} oninput={() => (menuActive = 0)} onkeydown={menuKey} autofocus autocomplete="off" />
+                <ul class="ph-list" role="listbox" aria-label="Плейсхолдеры">
+                  {#each menuItems as ph, i (ph.key)}
+                    <!-- svelte-ignore a11y_click_events_have_key_events -->
+                    <li role="option" aria-selected={i === menuActive} class:active={i === menuActive} onpointermove={() => (menuActive = i)} onclick={() => { menuOpen = false; insert(ph.key); }}>
+                      <span class="mono">{`{{${ph.key}}}`}</span>
+                      <span class="desc">{ph.description}</span>
+                    </li>
+                  {:else}
+                    <li class="desc empty">Ничего не нашлось.</li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+          </div>
         </div>
         <label class="sr-only" for="prompt-text">Текст системного промпта</label>
-        <textarea
-          id="prompt-text"
-          class="scroll"
-          bind:this={editor}
-          bind:value={draft}
-          use:fadeScroll
-          spellcheck="false"
-          placeholder="Например: Ты помощник {'{{bot_name}}'}. Отвечай коротко и по делу."
-        ></textarea>
+        <div class="editor-wrap scroll">
+          <textarea
+            id="prompt-text"
+            bind:this={editor}
+            bind:value={draft}
+            use:fadeScroll
+            spellcheck="false"
+            placeholder="Например: Ты помощник {'{{bot_name}}'}. Отвечай коротко и по делу. Набери {'{{'}, чтобы вставить плейсхолдер."
+            oninput={detect}
+            onclick={detect}
+            onkeyup={(e) => { if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) detect(); }}
+            onkeydown={editorKey}
+            onblur={() => setTimeout(() => (ac = null), 150)}
+            onscroll={() => ac && detect()}
+            aria-autocomplete="list"
+            aria-controls="ph-ac"
+          ></textarea>
+          {#if ac && acItems.length > 0}
+            <ul id="ph-ac" class="ph-ac" role="listbox" aria-label="Подходящие плейсхолдеры" style:left={`${Math.max(ac.x, 8)}px`} style:top={`${ac.y}px`}>
+              {#each acItems as ph, i (ph.key)}
+                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                <li role="option" aria-selected={i === acActive} class:active={i === acActive} onpointerdown={(e) => { e.preventDefault(); pickAc(ph.key); }}>
+                  <span class="mono">{`{{${ph.key}}}`}</span>
+                  <span class="desc">{ph.description}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
         {#if unknown.length > 0}
           <p class="warn">Бот не знает {unknown.length === 1 ? "плейсхолдер" : "плейсхолдеры"} {unknown.map((k) => `{{${k}}}`).join(", ")}: {unknown.length === 1 ? "он останется" : "они останутся"} в тексте как есть.</p>
         {/if}
-        <div class="chips" aria-label="Вставить плейсхолдер">
-          {#each data.placeholders as ph (ph.key)}
-            <button type="button" class="chip mono" use:tip={{ title: `{{${ph.key}}}`, text: ph.description }} onclick={() => insert(ph.key)}>{`{{${ph.key}}}`}</button>
-          {/each}
-        </div>
         {#if error}<p class="problem" role="alert">{error}</p>{/if}
         {#if notice}<p class="ok" role="status">{notice}</p>{/if}
         <div class="actions">
@@ -240,12 +365,30 @@
   textarea:focus { border-color: var(--accent); }
   /* В режиме «на всю высоту» поле растягивается, но не меньше 240px. */
   .editor-panel textarea { min-height: 240px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip {
-    border: 1px solid var(--border); background: var(--raised); border-radius: 6px; padding: 2px 8px;
-    font-size: 12px; color: var(--muted); min-height: 28px; transition: color .15s var(--ease), border-color .15s var(--ease);
+  .editor-head .title { display: grid; gap: 2px; }
+  .ph-menu { position: relative; }
+  .ph-pop {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 340px; display: grid; gap: 6px; padding: 8px;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
+    border-radius: var(--r-bubble) var(--r-tail) var(--r-bubble) var(--r-bubble);
   }
-  .chip:hover { color: var(--text); border-color: var(--muted); }
+  .ph-search {
+    width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; outline: none;
+  }
+  .ph-search:focus { border-color: var(--accent); }
+  .ph-list, .ph-ac { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 280px; overflow: auto; }
+  .ph-list li, .ph-ac li { display: grid; gap: 2px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  .ph-list li.active, .ph-ac li.active { background: var(--raised); }
+  .ph-list .mono, .ph-ac .mono { font-size: 12px; color: var(--text); }
+  .desc { font-size: 12px; color: var(--muted); }
+  .empty { padding: 6px 8px; }
+  .editor-wrap { position: relative; display: flex; flex-direction: column; }
+  .editor-wrap textarea { flex: 1; }
+  .ph-ac {
+    position: absolute; z-index: 40; width: 260px; padding: 4px;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
+    border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble);
+  }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
   .side-panel { display: grid; gap: 12px; align-content: start; }
