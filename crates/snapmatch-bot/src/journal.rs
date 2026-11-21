@@ -116,6 +116,9 @@ impl<S: Subscriber> Layer<S> for JournalLayer {
     }
 }
 
+/// Дописывает буфер логов в файл, когда его отпускают.
+pub type LogFlush = tracing_appender::non_blocking::WorkerGuard;
+
 /// Логи в файлы: `<данные>/logs/snapmatch.log.ГГГГ-ММ-ДД`, новый файл каждый день,
 /// хранятся последние 14. Плюс вывод в stderr и журнал в памяти ([`JOURNAL`]).
 /// Возвращённый guard держать до выхода: он дописывает буфер в файл.
