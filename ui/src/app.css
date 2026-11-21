@@ -142,3 +142,9 @@ button:disabled { cursor: not-allowed; }
 /* Широкое управление (переключатель режимов на 3–4 варианта) — на всю строку. */
 .cell.wide { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 .cell.wide .label { min-width: 0; }
+/* Узко: варианты режима — ровной сеткой 2×N на всю ширину, а не рваными строками. */
+@media (max-width: 520px) {
+  .cell.wide { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .cell.wide .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .cell.wide .seg button { text-align: center; }
+}

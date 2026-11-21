@@ -223,6 +223,8 @@
   .problem { color: var(--error); }
   .mono { font-family: var(--font-mono); font-size: 13px; }
   .path { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; }
+  /* Узко: подпись и «Копировать» в строку, путь — под ними на всю ширину. */
+  @media (max-width: 520px) { .path { grid-template-columns: minmax(0, 1fr) auto; } .path .value { grid-column: 1 / -1; grid-row: 2; overflow-wrap: anywhere; } }
   .value { overflow-wrap: anywhere; }
   .btn.small { min-height: 36px; padding: 6px 14px; font-size: 13px; }
 </style>

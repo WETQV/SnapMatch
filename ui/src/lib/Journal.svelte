@@ -99,7 +99,8 @@
   .problem { color: var(--error); }
   .note { font-size: 13px; color: var(--muted); }
   .files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  .path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; flex: 1; min-width: 0; }
+  /* Путь — своей строкой, кнопки под ним: иначе на узком экране путь сжимается в столбик. */
+  .path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; flex: 1 1 100%; min-width: 0; }
   .btn.small { min-height: 36px; padding: 6px 14px; font-size: 13px; }
   section { display: grid; gap: 12px; }
   .entries { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; }
