@@ -220,6 +220,18 @@ SnapMatch-rust/
 Решение пользователя (20.11.2026): функционал десктопа должен быть и на телефоне, меняется
 только интерфейс. Пример, на который он ориентируется, — PocketPal (локальные модели на телефоне).
 
+Цель (21.11.2026): Android 17 (API 37). Инструменты — в `/media/Games2TB/PROJECT/android-toolchain`
+(JDK 21, SDK: platform-tools, platforms;android-37.0, build-tools;37.0.0, ndk;29), без sudo.
+
+- [x] Приложение — библиотека с `#[cfg_attr(mobile, tauri::mobile_entry_point)] run()`,
+      `main.rs` только вызывает её; каталог данных на телефоне — `app_data_dir()` системы
+- [x] Интерфейс: на телефоне нет своей рамки и «Открыть папку»
+- [x] Rust-цели: aarch64/armv7/x86_64/i686-linux-android
+- [ ] Установить JDK, SDK, NDK (нужно разрешение владельца), `cargo install tauri-cli`
+- [ ] `cargo tauri android init`, проект `crates/snapmatch-app/gen/android` в git;
+      minSdk 26, targetSdk/compileSdk 37
+- [ ] Проверить, что всё ядро собирается под aarch64-linux-android (sqlite через NDK clang,
+      process-wrap, zip, pdf-extract)
 - [ ] Сборка Tauri 2 под Android (затем iOS) из того же проекта; ядро (`snapmatch-core`,
       `-llm`, `-bot`, `-telegram`) уже собирается без изменений: SQLite `bundled`,
       rustls + ring, reqwest
