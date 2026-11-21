@@ -243,9 +243,13 @@ fn appearance(app: State<'_, App>) -> Appearance {
 
 #[tauri::command]
 fn set_appearance(handle: AppHandle, app: State<'_, App>, value: Appearance) -> Result<(), String> {
+    // Рамка окна есть только на компьютере.
+    #[cfg(desktop)]
     if let Some(w) = handle.get_webview_window("main") {
         let _ = w.set_decorations(!value.frameless);
     }
+    #[cfg(mobile)]
+    let _ = &handle;
     let store = SettingsStore::open(app.dir.clone()).map_err(|e| e.to_string())?;
     let (mut s, _) = store.load().map_err(|e| e.to_string())?;
     s.ui_theme = serde_json::from_value(serde_json::Value::String(value.theme))
