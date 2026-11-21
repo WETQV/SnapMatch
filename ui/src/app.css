@@ -118,7 +118,7 @@ button:disabled { cursor: not-allowed; }
 /* ── Раскладка разделов (общая для всех экранов) ───────────────────────── */
 /* Раздел заполняет окно по высоте; прокручивается только список внутри (.scroll).
    На узком окне всё течёт обычной прокруткой страницы. */
-.screen { flex: 1; display: flex; flex-direction: column; gap: 16px; min-height: 100%; }
+.screen { flex: 1; display: flex; flex-direction: column; gap: 16px; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
 .scroll { overflow: auto; }
 @media (min-width: 901px) {
@@ -135,4 +135,7 @@ button:disabled { cursor: not-allowed; }
 /* Короткие настройки ячейками: сетка сама делит ширину, подпись слева, управление справа. */
 .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px 32px; align-items: center; }
 .row-cells { padding: 12px 0; border-top: 1px solid var(--border); }
-.cell { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+/* Подпись в левой половине ячейки, управление — с середины: переключатели и поля
+   встают ровным столбиком, как бы ни отличались их подписи («Да», «Обычным сообщением»). */
+.cell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min-content, 1fr); align-items: center; justify-items: start; gap: 8px 12px; min-width: 0; }
+@media (max-width: 520px) { .cell { grid-template-columns: minmax(0, 1fr) auto; } }

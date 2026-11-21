@@ -159,9 +159,10 @@
   }
   .nav button:hover { color: var(--text); background: var(--raised); }
   .nav button[aria-current="page"] { color: var(--text); background: var(--raised); font-weight: 500; }
-  .content { overflow: auto; display: flex; flex-direction: column; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 24px 24px; }
+  .content { overflow: auto; display: flex; flex-direction: column; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 0 24px; }
   /* Раздел занимает всё окно: по ширине и по высоте (DESIGN.md). */
-  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* Отступ снизу — у страницы, а не у прокручиваемого блока: WebKit теряет padding-bottom у overflow-контейнера. */
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 24px; }
 
   /* Телефон: навигация снизу, крупные цели касания. */
   @media (max-width: 760px) {
@@ -174,7 +175,7 @@
     .wordmark { display: none; }
     .nav ul { grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
     .nav button { text-align: center; }
-    .content { grid-row: 1; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); }
+    .content { grid-row: 1; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); }
   }
   .scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); }
   .more {

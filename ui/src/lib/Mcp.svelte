@@ -366,7 +366,7 @@
 </div>
 
 <style>
-  .mcp { display: grid; gap: 16px; }
+  .mcp { gap: 16px; }
   h1 { font-size: 28px; }
   h2 { font-size: 17px; }
   h3 { font-size: 14px; font-weight: 600; }
