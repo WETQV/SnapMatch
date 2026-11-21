@@ -17,13 +17,25 @@ pub fn eval(input: &str) -> Result<f64, String> {
     if input.len() > MAX_LEN {
         return Err(format!("выражение длиннее {MAX_LEN} символов"));
     }
-    let mut p = Parser { s: input.as_bytes(), pos: 0, depth: 0 };
+    let mut p = Parser {
+        s: input.as_bytes(),
+        pos: 0,
+        depth: 0,
+    };
     let v = p.sum()?;
     p.ws();
     if p.pos < p.s.len() {
-        return Err(format!("лишнее в позиции {}: «{}»", p.pos + 1, &input[p.pos..]));
+        return Err(format!(
+            "лишнее в позиции {}: «{}»",
+            p.pos + 1,
+            &input[p.pos..]
+        ));
     }
-    if v.is_finite() { Ok(v) } else { Err("результат не число (деление на ноль или переполнение)".into()) }
+    if v.is_finite() {
+        Ok(v)
+    } else {
+        Err("результат не число (деление на ноль или переполнение)".into())
+    }
 }
 
 /// Целые без «.0», дробные без хвоста шума.
@@ -130,11 +142,18 @@ impl Parser<'_> {
         let start = self.pos;
         match self.s.get(self.pos) {
             Some(c) if c.is_ascii_digit() || *c == b'.' => {
-                while self.s.get(self.pos).is_some_and(|c| c.is_ascii_digit() || *c == b'.') {
+                while self
+                    .s
+                    .get(self.pos)
+                    .is_some_and(|c| c.is_ascii_digit() || *c == b'.')
+                {
                     self.pos += 1;
                 }
                 if matches!(self.s.get(self.pos), Some(b'e' | b'E'))
-                    && self.s.get(self.pos + 1).is_some_and(|c| c.is_ascii_digit() || *c == b'-' || *c == b'+')
+                    && self
+                        .s
+                        .get(self.pos + 1)
+                        .is_some_and(|c| c.is_ascii_digit() || *c == b'-' || *c == b'+')
                 {
                     self.pos += 2;
                     while self.s.get(self.pos).is_some_and(u8::is_ascii_digit) {
@@ -142,10 +161,15 @@ impl Parser<'_> {
                     }
                 }
                 let text = String::from_utf8_lossy(&self.s[start..self.pos]);
-                text.parse::<f64>().map_err(|_| format!("не число: «{text}»"))
+                text.parse::<f64>()
+                    .map_err(|_| format!("не число: «{text}»"))
             }
             Some(c) if c.is_ascii_alphabetic() => {
-                while self.s.get(self.pos).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+                while self
+                    .s
+                    .get(self.pos)
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                {
                     self.pos += 1;
                 }
                 let name = String::from_utf8_lossy(&self.s[start..self.pos]).to_ascii_lowercase();
@@ -220,7 +244,17 @@ mod tests {
 
     #[test]
     fn rejects() {
-        for bad in ["", "1 +", "2 ** 3", "(1", "foo(1)", "x", "1 / 0", "sqrt(1, 2)", "1 2"] {
+        for bad in [
+            "",
+            "1 +",
+            "2 ** 3",
+            "(1",
+            "foo(1)",
+            "x",
+            "1 / 0",
+            "sqrt(1, 2)",
+            "1 2",
+        ] {
             assert!(eval(bad).is_err(), "{bad}");
         }
         assert!(eval(&"(".repeat(200)).is_err());

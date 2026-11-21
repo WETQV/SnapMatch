@@ -425,7 +425,11 @@ fn open_logs_dir(app: State<'_, App>) -> Result<(), String> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(program).arg(&dir).spawn().map(|_| ()).map_err(|e| format!("Не удалось открыть папку: {e}"))
+    std::process::Command::new(program)
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Не удалось открыть папку: {e}"))
 }
 
 /// Последние события работы (новые первыми). `all: false` — только ошибки и предупреждения.
@@ -459,7 +463,10 @@ fn main() {
         Ok(d) => d,
         Err(e) => {
             use std::io::Write as _;
-            let _ = writeln!(std::io::stderr(), "не удалось определить каталог данных: {e}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "не удалось определить каталог данных: {e}"
+            );
             std::process::exit(1);
         }
     };

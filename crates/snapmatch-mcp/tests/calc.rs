@@ -18,17 +18,34 @@ impl Audit for Quiet {
 async fn calculator_example_works() {
     let exe = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/debug")
-        .join(format!("snapmatch-calc-mcp{}", std::env::consts::EXE_SUFFIX));
+        .join(format!(
+            "snapmatch-calc-mcp{}",
+            std::env::consts::EXE_SUFFIX
+        ));
     if !exe.exists() {
         return;
     }
     let mut s = Settings::default();
     s.mcp.enabled = true;
-    s.mcp.servers = vec![json!({"name": "calc", "enabled": true, "command": exe.to_string_lossy(), "args": [], "tools": []})];
-    let host = Arc::new(McpHost::new(&s, snapmatch_llm::client::http_client().unwrap(), Arc::new(Quiet), std::env::temp_dir()));
+    s.mcp.servers = vec![
+        json!({"name": "calc", "enabled": true, "command": exe.to_string_lossy(), "args": [], "tools": []}),
+    ];
+    let host = Arc::new(McpHost::new(
+        &s,
+        snapmatch_llm::client::http_client().unwrap(),
+        Arc::new(Quiet),
+        std::env::temp_dir(),
+    ));
     let d = host.discover("calc").await.unwrap();
-    assert_eq!(d.tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["calculate"]);
-    assert!(snapmatch_mcp::runtime::store_tools(&mut s.mcp.servers, "calc", &d.tools));
+    assert_eq!(
+        d.tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        ["calculate"]
+    );
+    assert!(snapmatch_mcp::runtime::store_tools(
+        &mut s.mcp.servers,
+        "calc",
+        &d.tools
+    ));
     host.reload(&s);
     let ctx = RequestContext {
         is_admin: true,
@@ -40,7 +57,11 @@ async fn calculator_example_works() {
     };
     let out = host
         .execute(
-            vec![ToolCall { id: "1".into(), name: "calc__calculate".into(), arguments: json!({"expression": "12*7"}).to_string() }],
+            vec![ToolCall {
+                id: "1".into(),
+                name: "calc__calculate".into(),
+                arguments: json!({"expression": "12*7"}).to_string(),
+            }],
             &ctx,
         )
         .await;

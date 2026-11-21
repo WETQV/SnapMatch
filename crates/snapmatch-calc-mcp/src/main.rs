@@ -26,20 +26,33 @@ fn tools() -> Value {
 }
 
 fn call(params: &Value) -> Value {
-    let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if name != TOOL {
         return json!({ "content": [{ "type": "text", "text": format!("Нет инструмента «{name}».") }], "isError": true });
     }
-    let input = params.pointer("/arguments/expression").and_then(Value::as_str).unwrap_or_default();
+    let input = params
+        .pointer("/arguments/expression")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     match expr::eval(input) {
-        Ok(v) => json!({ "content": [{ "type": "text", "text": expr::format(v) }], "isError": false }),
-        Err(e) => json!({ "content": [{ "type": "text", "text": format!("Ошибка: {e}") }], "isError": true }),
+        Ok(v) => {
+            json!({ "content": [{ "type": "text", "text": expr::format(v) }], "isError": false })
+        }
+        Err(e) => {
+            json!({ "content": [{ "type": "text", "text": format!("Ошибка: {e}") }], "isError": true })
+        }
     }
 }
 
 fn handle(msg: &Value) -> Option<Value> {
     let id = msg.get("id")?.clone();
-    let method = msg.get("method").and_then(Value::as_str).unwrap_or_default();
+    let method = msg
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let params = msg.get("params").cloned().unwrap_or(Value::Null);
     let result = match method {
         "initialize" => json!({
@@ -69,7 +82,9 @@ fn main() {
         let reply = match serde_json::from_str::<Value>(&line) {
             // Уведомления (без id) ответа не требуют.
             Ok(msg) => handle(&msg),
-            Err(e) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } })),
+            Err(e) => Some(
+                json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } }),
+            ),
         };
         if let Some(r) = reply
             && (writeln!(out, "{r}").is_err() || out.flush().is_err())

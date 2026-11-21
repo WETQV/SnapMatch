@@ -408,9 +408,10 @@ pub async fn save_server(
 /// Путь к примеру-калькулятору: лежит рядом с программой (в сборке и при разработке).
 fn calc_example_path() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let path = exe
-        .parent()?
-        .join(format!("snapmatch-calc-mcp{}", std::env::consts::EXE_SUFFIX));
+    let path = exe.parent()?.join(format!(
+        "snapmatch-calc-mcp{}",
+        std::env::consts::EXE_SUFFIX
+    ));
     path.exists().then_some(path)
 }
 

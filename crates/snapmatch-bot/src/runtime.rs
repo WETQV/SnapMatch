@@ -86,7 +86,11 @@ pub struct Stats {
 
 impl Stats {
     fn avg_secs(total_ms: &AtomicU64, n: u64) -> f64 {
-        if n == 0 { 0.0 } else { total_ms.load(Ordering::Relaxed) as f64 / n as f64 / 1000.0 }
+        if n == 0 {
+            0.0
+        } else {
+            total_ms.load(Ordering::Relaxed) as f64 / n as f64 / 1000.0
+        }
     }
 
     /// Среднее ожидание в очереди, с.
@@ -755,6 +759,8 @@ impl Runtime {
         let mut reply_note = self.reply_annotation(&m).await;
         let mut attachments = Vec::new();
         let mut transcript = None;
+        // Текст прикреплённого файла (уже в обёртке «[Файл …]»).
+        let mut file_text: Option<String> = None;
         match kind {
             ContentKind::Voice | ContentKind::VideoNote => {
                 if !settings.stt_enabled {
@@ -814,16 +820,15 @@ impl Runtime {
                         .map(|t| (d.file_id, t))
                 }) {
                     Some((id, mime)) => attachments.extend(self.save_image(&id, &mime).await),
-                    None => {
-                        if should {
-                            self.ephemeral(
-                                &m,
-                                "Пока поддерживаются только изображения (фото или картинки).",
-                            )
-                            .await;
+                    None => match self.read_document(&m, &settings, should).await {
+                        Ok(text) => file_text = Some(text),
+                        Err(text) => {
+                            if should {
+                                self.ephemeral(&m, &text).await;
+                            }
+                            return Ok(());
                         }
-                        return Ok(());
-                    }
+                    },
                 }
             }
             ContentKind::Text => attachments.extend(self.reply_image(&m).await),
@@ -842,10 +847,17 @@ impl Runtime {
                 .as_deref()
                 .unwrap_or(&addressing.text_without_mentions),
         );
-        let join = |base: &str| match (&reply_note, base.trim().is_empty()) {
-            (Some(note), false) => format!("{note}\n{base}").trim().to_owned(),
-            (Some(note), true) => note.clone(),
-            (None, _) => base.trim().to_owned(),
+        let join = |base: &str| {
+            let base = match (&reply_note, base.trim().is_empty()) {
+                (Some(note), false) => format!("{note}\n{base}").trim().to_owned(),
+                (Some(note), true) => note.clone(),
+                (None, _) => base.trim().to_owned(),
+            };
+            match &file_text {
+                Some(f) if base.is_empty() => f.clone(),
+                Some(f) => format!("{base}\n\n{f}"),
+                None => base,
+            }
         };
         let stored = join(&clean);
         let payload_text = join(&mentionless);
@@ -873,6 +885,7 @@ impl Runtime {
         }
 
         let content_type = match (kind, attachments.is_empty()) {
+            (ContentKind::Document, true) if file_text.is_some() => "document",
             (ContentKind::Photo | ContentKind::Document, false) => "image",
             (_, false) => "image_ref",
             (ContentKind::Voice, true) => "voice",
@@ -1119,6 +1132,59 @@ impl Runtime {
     }
 
     /// Скачивает картинку в `assets/uploads/` каталога данных.
+    /// Текст прикреплённого файла для модели. Ошибка — готовый ответ пользователю.
+    /// Если бот не отвечает на это сообщение, файл не скачивается: в историю идёт только имя.
+    async fn read_document(
+        &self,
+        m: &Message,
+        settings: &Settings,
+        should: bool,
+    ) -> Result<String, String> {
+        use crate::documents;
+        let Some(d) = m.document.as_ref() else {
+            return Err("Файл не пришёл.".into());
+        };
+        let name = d.file_name.clone().unwrap_or_else(|| "без имени".into());
+        let cfg = &settings.documents;
+        if !cfg.enabled {
+            return Err("Чтение файлов выключено в настройках бота.".into());
+        }
+        let Some(kind) = documents::kind(d.file_name.as_deref(), d.mime_type.as_deref()) else {
+            return Err(format!(
+                "Не умею читать «{name}». Подходят текст и код (txt, md, csv, json…), docx, odt, pdf и картинки."
+            ));
+        };
+        if !should {
+            return Ok(format!("[Файл {name}]"));
+        }
+        let max_bytes = u64::from(cfg.max_file_kb) * 1024;
+        if d.file_size.is_some_and(|s| s > max_bytes) {
+            return Err(format!(
+                "Файл «{name}» больше {} КБ: такие бот не читает.",
+                cfg.max_file_kb
+            ));
+        }
+        let file = self.bot.get_file(&d.file_id).await.map_err(|e| {
+            tracing::warn!(error = %e, "файл не получен");
+            format!("Не удалось получить «{name}» от Telegram.")
+        })?;
+        let path = file
+            .file_path
+            .ok_or_else(|| format!("Telegram не отдал «{name}»."))?;
+        let bytes = self.bot.download(&path, max_bytes).await.map_err(|e| {
+            tracing::warn!(error = %e, "файл не скачан");
+            format!("Не удалось скачать «{name}».")
+        })?;
+        let max_chars = usize::try_from(cfg.max_chars).unwrap_or(usize::MAX);
+        let (text, truncated) =
+            tokio::task::spawn_blocking(move || documents::extract(kind, &bytes, max_chars))
+                .await
+                .map_err(|_| format!("Не удалось прочитать «{name}»."))?
+                .map_err(|e| format!("«{name}»: {e}."))?;
+        tracing::info!(file = %name, chars = text.chars().count(), truncated, "файл прочитан");
+        Ok(documents::for_model(&name, &text, truncated))
+    }
+
     pub(crate) async fn save_image(&self, file_id: &str, mime: &str) -> Option<Attachment> {
         let result: anyhow::Result<Attachment> = async {
             let file = self.bot.get_file(file_id).await?;
@@ -1342,9 +1408,10 @@ impl Runtime {
     async fn process(self: Arc<Self>, job: Job<Request>, lease: Lease, ticket: Ticket) {
         let _ticket = ticket;
         let waited = job.waited();
-        self.stats
-            .wait_ms
-            .fetch_add(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
+        self.stats.wait_ms.fetch_add(
+            u64::try_from(waited.as_millis()).unwrap_or(u64::MAX),
+            Ordering::Relaxed,
+        );
         let req = job.payload;
         let m = &req.message;
         let target = Self::target(m);
@@ -1387,9 +1454,10 @@ impl Runtime {
         self.stats.requests.fetch_add(1, Ordering::Relaxed);
         let started = std::time::Instant::now();
         let result = Arc::clone(&self).answer(&req, lease, &target).await;
-        self.stats
-            .response_ms
-            .fetch_add(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
+        self.stats.response_ms.fetch_add(
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            Ordering::Relaxed,
+        );
         self.stats.responses.fetch_add(1, Ordering::Relaxed);
         if let Err(e) = result {
             self.stats.errors.fetch_add(1, Ordering::Relaxed);

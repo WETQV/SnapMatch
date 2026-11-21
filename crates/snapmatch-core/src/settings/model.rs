@@ -32,6 +32,8 @@ pub struct Settings {
     /// Ответ по кускам по мере генерации (в 1.0.x ключ был вне описанных настроек).
     pub stream_mode: bool,
     pub rich_messages: RichMessages,
+    /// Разбор прикреплённых файлов (новое в 2.0).
+    pub documents: Documents,
     pub admin_telegram_ids: Vec<i64>,
     pub telegram_menu: TelegramMenu,
     pub mcp: McpSettings,
@@ -94,6 +96,7 @@ impl Default for Settings {
             format_html: true,
             stream_mode: false,
             rich_messages: RichMessages::default(),
+            documents: Documents::default(),
             admin_telegram_ids: Vec::new(),
             telegram_menu: TelegramMenu::default(),
             mcp: McpSettings::default(),
@@ -160,6 +163,30 @@ impl Default for RichMessages {
             skip_entity_detection: false,
             streaming_enabled: true,
             stream_draft_interval_seconds: 0.8,
+            extra: Extra::new(),
+        }
+    }
+}
+
+/// Текст из прикреплённых файлов (txt, md, csv, json, код, docx, odt, pdf) идёт модели.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Documents {
+    pub enabled: bool,
+    /// Файлы больше этого не скачиваются.
+    pub max_file_kb: u32,
+    /// Сколько символов текста отдавать модели; остальное обрезается с пометкой.
+    pub max_chars: u32,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for Documents {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_file_kb: 2048,
+            max_chars: 20_000,
             extra: Extra::new(),
         }
     }

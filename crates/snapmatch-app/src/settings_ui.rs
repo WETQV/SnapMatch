@@ -30,6 +30,9 @@ pub struct Messages {
     rich_fallback: bool,
     history_summary_enabled: bool,
     max_summaries_in_prompt: u32,
+    documents_enabled: bool,
+    documents_max_kb: u32,
+    documents_max_chars: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,6 +82,9 @@ fn view(app: &App) -> AppSettings {
             rich_fallback: s.rich_messages.fallback_to_legacy,
             history_summary_enabled: s.history_summary_enabled,
             max_summaries_in_prompt: s.max_summaries_in_prompt,
+            documents_enabled: s.documents.enabled,
+            documents_max_kb: s.documents.max_file_kb,
+            documents_max_chars: s.documents.max_chars,
         },
         menu: Menu {
             enabled: s.telegram_menu.enabled,
@@ -195,6 +201,19 @@ pub fn set_setting(app: State<'_, App>, key: String, value: Value) -> Result<App
         "max_summaries_in_prompt" => {
             let v = as_u32(&value, 1, 20)?;
             Box::new(move |s| s.max_summaries_in_prompt = v)
+        }
+        "documents.enabled" => {
+            let v = as_bool(&value)?;
+            Box::new(move |s| s.documents.enabled = v)
+        }
+        "documents.max_kb" => {
+            // Telegram отдаёт ботам файлы до 20 МБ.
+            let v = as_u32(&value, 16, 20_480)?;
+            Box::new(move |s| s.documents.max_file_kb = v)
+        }
+        "documents.max_chars" => {
+            let v = as_u32(&value, 1_000, 500_000)?;
+            Box::new(move |s| s.documents.max_chars = v)
         }
         "menu.enabled" => {
             let v = as_bool(&value)?;

@@ -247,6 +247,7 @@ export interface AppSettings {
   messages: {
     format_markdown: boolean; format_html: boolean; stream_mode: boolean; chat_system_notifications: boolean;
     rich_enabled: boolean; rich_fallback: boolean; history_summary_enabled: boolean; max_summaries_in_prompt: number;
+    documents_enabled: boolean; documents_max_kb: number; documents_max_chars: number;
   };
   menu: { enabled: boolean; allow_group_menu: boolean; colored_buttons_enabled: boolean; delete_menu_after_seconds: number; require_confirm: boolean; custom_emoji: number };
   data: { data_dir: string; database: string; version: string };

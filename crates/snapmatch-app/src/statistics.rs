@@ -55,7 +55,12 @@ pub struct Statistics {
 
 fn counts(c: &Connection, sql: &str) -> rusqlite::Result<Vec<Count>> {
     c.prepare(sql)?
-        .query_map([], |r| Ok(Count { key: r.get(0)?, count: r.get(1)? }))?
+        .query_map([], |r| {
+            Ok(Count {
+                key: r.get(0)?,
+                count: r.get(1)?,
+            })
+        })?
         .collect()
 }
 
@@ -69,7 +74,10 @@ fn usage(c: &Connection) -> rusqlite::Result<(Vec<ToolUse>, Vec<Count>, Vec<Coun
             Ok(ToolUse { server: r.get(0)?, tool: r.get(1)?, calls: r.get(2)?, errors: r.get(3)?, avg_ms: r.get(4)? })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let secretary = counts(c, "SELECT status, COUNT(*) FROM secretary_events GROUP BY 1 ORDER BY 2 DESC")?;
+    let secretary = counts(
+        c,
+        "SELECT status, COUNT(*) FROM secretary_events GROUP BY 1 ORDER BY 2 DESC",
+    )?;
     let sources = counts(
         c,
         "SELECT COALESCE(source_mode, 'normal'), COUNT(*) FROM messages
@@ -98,15 +106,29 @@ pub async fn statistics(app: State<'_, App>) -> Result<Statistics, String> {
     };
     let mut all = sessions::read(app.dir.root());
     let requests: u64 = all.iter().map(|s| s.requests).sum();
-    let weighted: f64 = all.iter().map(|s| s.avg_response_secs * s.requests as f64).sum();
+    let weighted: f64 = all
+        .iter()
+        .map(|s| s.avg_response_secs * s.requests as f64)
+        .sum();
     let totals = Totals {
         sessions: all.len(),
         duration_secs: all.iter().map(|s| s.duration_secs).sum(),
         requests,
-        avg_response_secs: if requests == 0 { 0.0 } else { weighted / requests as f64 },
+        avg_response_secs: if requests == 0 {
+            0.0
+        } else {
+            weighted / requests as f64
+        },
     };
     all.reverse();
     all.truncate(50);
     let (tools, secretary, sources) = super::chats::with_db(&app, |c| usage(c)).await?;
-    Ok(Statistics { live, totals, sessions: all, tools, secretary, sources })
+    Ok(Statistics {
+        live,
+        totals,
+        sessions: all,
+        tools,
+        secretary,
+        sources,
+    })
 }

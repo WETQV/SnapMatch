@@ -116,6 +116,51 @@ impl<S: Subscriber> Layer<S> for JournalLayer {
     }
 }
 
+/// Логи в файлы: `<данные>/logs/snapmatch.log.ГГГГ-ММ-ДД`, новый файл каждый день,
+/// хранятся последние 14. Плюс вывод в stderr и журнал в памяти ([`JOURNAL`]).
+/// Возвращённый guard держать до выхода: он дописывает буфер в файл.
+pub fn init_logging(
+    logs_dir: &std::path::Path,
+) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::util::SubscriberInitExt as _;
+    let file = std::fs::create_dir_all(logs_dir).ok().and_then(|()| {
+        tracing_appender::rolling::Builder::new()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("snapmatch")
+            .filename_suffix("log")
+            .max_log_files(14)
+            .build(logs_dir)
+            .ok()
+    });
+    let stderr = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_target(false);
+    match file {
+        Some(appender) => {
+            let (writer, guard) = tracing_appender::non_blocking(appender);
+            let file_layer = tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_target(false)
+                .with_ansi(false);
+            tracing_subscriber::registry()
+                .with(stderr)
+                .with(file_layer)
+                .with(JournalLayer)
+                .init();
+            Some(guard)
+        }
+        None => {
+            tracing_subscriber::registry()
+                .with(stderr)
+                .with(JournalLayer)
+                .init();
+            tracing::warn!(dir = %logs_dir.display(), "папка логов недоступна, пишу только в консоль");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,36 +202,5 @@ mod tests {
         let r = j.recent(false);
         assert_eq!(r.len(), CAPACITY);
         assert_eq!(r[0].text, (CAPACITY + 4).to_string());
-    }
-}
-
-/// Логи в файлы: `<данные>/logs/snapmatch.log.ГГГГ-ММ-ДД`, новый файл каждый день,
-/// хранятся последние 14. Плюс вывод в stderr и журнал в памяти ([`JOURNAL`]).
-/// Возвращённый guard держать до выхода: он дописывает буфер в файл.
-pub fn init_logging(logs_dir: &std::path::Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
-    use tracing_subscriber::layer::SubscriberExt as _;
-    use tracing_subscriber::util::SubscriberInitExt as _;
-    let file = std::fs::create_dir_all(logs_dir).ok().and_then(|()| {
-        tracing_appender::rolling::Builder::new()
-            .rotation(tracing_appender::rolling::Rotation::DAILY)
-            .filename_prefix("snapmatch")
-            .filename_suffix("log")
-            .max_log_files(14)
-            .build(logs_dir)
-            .ok()
-    });
-    let stderr = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_target(false);
-    match file {
-        Some(appender) => {
-            let (writer, guard) = tracing_appender::non_blocking(appender);
-            let file_layer = tracing_subscriber::fmt::layer().with_writer(writer).with_target(false).with_ansi(false);
-            tracing_subscriber::registry().with(stderr).with(file_layer).with(JournalLayer).init();
-            Some(guard)
-        }
-        None => {
-            tracing_subscriber::registry().with(stderr).with(JournalLayer).init();
-            tracing::warn!(dir = %logs_dir.display(), "папка логов недоступна, пишу только в консоль");
-            None
-        }
     }
 }

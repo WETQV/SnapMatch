@@ -20,6 +20,8 @@
   let error = $state<string | null>(null);
   let menuTtl = $state(300);
   let summaries = $state(5);
+  let docKb = $state(2048);
+  let docChars = $state(20000);
 
   onMount(async () => {
     if (!inApp) return;
@@ -34,6 +36,8 @@
     s = v;
     menuTtl = v.menu.delete_menu_after_seconds;
     summaries = v.messages.max_summaries_in_prompt;
+    docKb = v.messages.documents_max_kb;
+    docChars = v.messages.documents_max_chars;
   }
 
   async function set(key: string, value: unknown): Promise<void> {
@@ -137,6 +141,22 @@
           <div class="cell">
             <label class="label" for="msg-sum-n">В промпт до</label>
             <UnitField id="msg-sum-n" bind:value={summaries} unit="сводок" min={1} max={20} width="3ch" onchange={(v) => set("max_summaries_in_prompt", Math.round(v))} />
+          </div>
+        {/if}
+      </div>
+      <div class="cells row-cells">
+        <div class="cell" use:tip={"msg.files"}>
+          <span class="label" id="msg-files">Прикреплённые файлы</span>
+          <Switch checked={s.messages.documents_enabled} labelledby="msg-files" on="Читать" off="Не читать" onchange={(v) => set("documents.enabled", v)} />
+        </div>
+        {#if s.messages.documents_enabled}
+          <div class="cell">
+            <label class="label" for="msg-files-kb">Файл до</label>
+            <UnitField id="msg-files-kb" bind:value={docKb} unit="КБ" min={16} max={20480} step={64} onchange={(v) => set("documents.max_kb", Math.round(v))} />
+          </div>
+          <div class="cell" use:tip={"msg.files_chars"}>
+            <label class="label" for="msg-files-chars">Модели до</label>
+            <UnitField id="msg-files-chars" bind:value={docChars} unit="симв." min={1000} max={500000} step={1000} onchange={(v) => set("documents.max_chars", Math.round(v))} />
           </div>
         {/if}
       </div>

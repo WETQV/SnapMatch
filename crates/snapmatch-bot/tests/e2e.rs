@@ -1308,3 +1308,63 @@ async fn secretary_menu_admin_and_owner() {
         "{toasts:?}"
     );
 }
+
+#[tokio::test]
+async fn text_file_is_read_and_given_to_model() {
+    let body = "Список покупок:\n- молоко\n- хлеб\n";
+    let doc = json!({"message_id": 1, "date": now(), "chat": {"id": 7, "type": "private"},
+        "from": {"id": 7, "is_bot": false, "first_name": "Ветка", "username": "vetka"},
+        "caption": "что тут?",
+        "document": {"file_id": "d1", "file_unique_id": "u", "file_name": "list.txt", "mime_type": "text/plain", "file_size": body.len()}});
+    let w = world_with(json!([{"update_id": 1, "message": doc}]), |_| {}).await;
+    Mock::given(path_regex("getFile$"))
+        .respond_with(ok(
+            json!({"file_id": "d1", "file_unique_id": "u", "file_path": "documents/file_1.txt"}),
+        ))
+        .mount(&w.tg)
+        .await;
+    Mock::given(path_regex("/file/bot1:TEST/documents/file_1.txt$"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.as_bytes().to_vec()))
+        .mount(&w.tg)
+        .await;
+
+    let tg = &w.tg;
+    let _rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+
+    let chat: Vec<Value> = w
+        .llm
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path().ends_with("chat/completions"))
+        .map(|r| r.body_json().unwrap())
+        .collect();
+    let last_user = chat[0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .cloned()
+        .unwrap();
+    let content = last_user["content"].as_str().unwrap();
+    assert!(content.starts_with("что тут?"), "{content}");
+    assert!(
+        content
+            .contains("[Файл list.txt]\nСписок покупок:\n- молоко\n- хлеб\n[Конец файла list.txt]"),
+        "{content}"
+    );
+}
+
+#[tokio::test]
+async fn unsupported_file_is_explained() {
+    let doc = json!({"message_id": 1, "date": now(), "chat": {"id": 7, "type": "private"},
+        "from": {"id": 7, "is_bot": false, "first_name": "Ветка", "username": "vetka"},
+        "document": {"file_id": "d1", "file_unique_id": "u", "file_name": "song.mp3", "mime_type": "audio/mpeg", "file_size": 10}});
+    let w = world_with(json!([{"update_id": 1, "message": doc}]), |_| {}).await;
+    let tg = &w.tg;
+    let _rt = run_until(&w, async || !sent(tg).await.is_empty()).await;
+    let text = sent(&w.tg).await[0]["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("Не умею читать «song.mp3»"), "{text}");
+}
