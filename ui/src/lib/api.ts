@@ -311,9 +311,24 @@ export const api = {
   resolvePending: (owner: number, id: number, send: boolean) => call<SecretaryOwnerView>("resolve_pending", { owner, id, send }),
   journal: (all: boolean) => call<JournalView>("journal", { all }),
   logsDir: () => call<string>("logs_dir"),
+  statistics: () => call<Statistics>("statistics"),
   openLogsDir: () => call<void>("open_logs_dir"),
   appSettings: () => call<AppSettings>("app_settings"),
   setSetting: (key: string, value: unknown) => call<AppSettings>("set_setting", { key, value }),
   onStatus: (cb: (s: Status) => void): Promise<UnlistenFn> =>
     inApp ? listen<Status>("status", (e) => cb(e.payload)) : Promise.resolve(() => {}),
+};
+
+export type StatCount = { key: string; count: number };
+export type SessionRecord = {
+  started: string; ended: string; duration_secs: number; requests: number;
+  avg_wait_secs: number; avg_response_secs: number; input_tokens: number; output_tokens: number;
+};
+export type Statistics = {
+  live: { avg_wait_secs: number; avg_response_secs: number; responses: number; truncated: number } | null;
+  totals: { sessions: number; duration_secs: number; requests: number; avg_response_secs: number };
+  sessions: SessionRecord[];
+  tools: { server: string; tool: string; calls: number; errors: number; avg_ms: number | null }[];
+  secretary: StatCount[];
+  sources: StatCount[];
 };

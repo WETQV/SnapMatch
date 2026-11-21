@@ -14,6 +14,7 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 fancy-regex = { workspace = true }
 regex = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 snapmatch-core = { workspace = true }
 snapmatch-llm = { workspace = true }

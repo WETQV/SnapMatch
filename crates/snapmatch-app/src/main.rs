@@ -11,6 +11,7 @@ mod models;
 mod prompt;
 mod secretary;
 mod settings_ui;
+mod statistics;
 mod voice;
 
 use std::sync::{Arc, Mutex};
@@ -519,6 +520,7 @@ fn main() {
             secretary::resolve_pending,
             journal,
             logs_dir,
+            statistics::statistics,
             open_logs_dir,
             settings_ui::app_settings,
             settings_ui::set_setting

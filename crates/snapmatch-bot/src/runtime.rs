@@ -76,6 +76,28 @@ pub struct Stats {
     pub errors: AtomicU64,
     pub input_tokens: AtomicU64,
     pub output_tokens: AtomicU64,
+    /// Ожидание в очереди и время ответа (сумма, мс) — для средних.
+    pub wait_ms: AtomicU64,
+    pub response_ms: AtomicU64,
+    pub responses: AtomicU64,
+    /// Запросы, где история не влезла в окно модели и была урезана.
+    pub truncated: AtomicU64,
+}
+
+impl Stats {
+    fn avg_secs(total_ms: &AtomicU64, n: u64) -> f64 {
+        if n == 0 { 0.0 } else { total_ms.load(Ordering::Relaxed) as f64 / n as f64 / 1000.0 }
+    }
+
+    /// Среднее ожидание в очереди, с.
+    pub fn avg_wait_secs(&self) -> f64 {
+        Self::avg_secs(&self.wait_ms, self.requests.load(Ordering::Relaxed))
+    }
+
+    /// Среднее время ответа, с.
+    pub fn avg_response_secs(&self) -> f64 {
+        Self::avg_secs(&self.response_ms, self.responses.load(Ordering::Relaxed))
+    }
 }
 
 /// Расход токенов: в статистику сеанса и в `token_usage`.
@@ -401,6 +423,27 @@ impl Runtime {
         Ok(settings)
     }
 
+    /// Итог сеанса — в `session_stats.txt` (формат 1.0.x).
+    fn save_session(&self) {
+        let elapsed = self.started_at.elapsed();
+        let end = chrono::Local::now();
+        let start = end - chrono::Duration::from_std(elapsed).unwrap_or_default();
+        let s = &self.stats;
+        let record = crate::sessions::Session {
+            started: start.format("%Y-%m-%d %H:%M:%S").to_string(),
+            ended: end.format("%Y-%m-%d %H:%M:%S").to_string(),
+            duration_secs: elapsed.as_secs(),
+            requests: s.requests.load(Ordering::Relaxed),
+            avg_wait_secs: s.avg_wait_secs(),
+            avg_response_secs: s.avg_response_secs(),
+            input_tokens: s.input_tokens.load(Ordering::Relaxed),
+            output_tokens: s.output_tokens.load(Ordering::Relaxed),
+        };
+        if let Err(e) = crate::sessions::append(self.data_dir.root(), &record) {
+            tracing::warn!(error = %e, "итог сеанса не записан");
+        }
+    }
+
     /// Очистка истории: в группе — разговор с ботом, в личке — переписка пользователя.
     pub async fn clear_history(
         &self,
@@ -473,6 +516,7 @@ impl Runtime {
         }
         scheduler.abort();
         self.mcp.stop_all().await;
+        self.save_session();
         tracing::info!("бот остановлен");
         Ok(())
     }
@@ -1297,6 +1341,10 @@ impl Runtime {
 
     async fn process(self: Arc<Self>, job: Job<Request>, lease: Lease, ticket: Ticket) {
         let _ticket = ticket;
+        let waited = job.waited();
+        self.stats
+            .wait_ms
+            .fetch_add(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
         let req = job.payload;
         let m = &req.message;
         let target = Self::target(m);
@@ -1337,7 +1385,13 @@ impl Runtime {
             })
         });
         self.stats.requests.fetch_add(1, Ordering::Relaxed);
-        if let Err(e) = Arc::clone(&self).answer(&req, lease, &target).await {
+        let started = std::time::Instant::now();
+        let result = Arc::clone(&self).answer(&req, lease, &target).await;
+        self.stats
+            .response_ms
+            .fetch_add(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
+        self.stats.responses.fetch_add(1, Ordering::Relaxed);
+        if let Err(e) = result {
             self.stats.errors.fetch_add(1, Ordering::Relaxed);
             tracing::error!(error = %e, "ошибка при обработке запроса");
             match &secretary {
@@ -1522,6 +1576,7 @@ impl Runtime {
         let (summaries, entries) = history::split_summaries(entries);
         let (entries, removed) = context::trim_history(entries, available, &counter);
         if removed > 0 {
+            self.stats.truncated.fetch_add(1, Ordering::Relaxed);
             tracing::info!(removed, "история обрезана под окно модели");
         }
 

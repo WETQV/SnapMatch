@@ -39,6 +39,13 @@ pub struct Job<T> {
     notice_sent: bool,
 }
 
+impl<T> Job<T> {
+    /// Сколько запрос ждал в очереди.
+    pub fn waited(&self) -> std::time::Duration {
+        self.enqueued.elapsed()
+    }
+}
+
 /// Что сообщить пользователю о запросе.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueNotice {
