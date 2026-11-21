@@ -64,7 +64,7 @@
           <Switch checked={s.access.accept_bot_messages} labelledby="acc-bots" on="Отвечать" off="Не отвечать" onchange={(v) => set("accept_bot_messages", v)} />
         </div>
         {#if s.access.accept_bot_messages}
-          <div class="cell">
+          <div class="cell wide">
             <span class="label" id="acc-mode">Каким</span>
             <div class="seg" role="group" aria-labelledby="acc-mode">
               {#each MODES as m (m.id)}

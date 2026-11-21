@@ -162,7 +162,9 @@
   .content { overflow: auto; display: flex; flex-direction: column; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 0 24px; }
   /* Раздел занимает всё окно: по ширине и по высоте (DESIGN.md). */
   /* Отступ снизу — у страницы, а не у прокручиваемого блока: WebKit теряет padding-bottom у overflow-контейнера. */
-  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 24px; }
+  .page { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 24px; }
+  /* Раздел «на всю высоту» (списки со своей прокруткой) зажат окном; остальные растут и прокручиваются целиком. */
+  @media (min-width: 901px) { .page:has(> :global(.screen.fit)) { flex: 1 1 0; min-height: 0; } }
 
   /* Телефон: навигация снизу, крупные цели касания. */
   @media (max-width: 760px) {

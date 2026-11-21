@@ -49,7 +49,7 @@
 
     <!-- Короткие настройки — ячейками в одну строку (DESIGN.md). -->
     <div class="cells row-cells">
-      <div class="cell">
+      <div class="cell wide">
         <span class="label" id="theme-label">Тема</span>
         <div class="seg" role="group" aria-labelledby="theme-label" use:tip={"look.theme"}>
           {#each THEMES as t (t.id)}
