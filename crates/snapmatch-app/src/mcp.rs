@@ -405,6 +405,56 @@ pub async fn save_server(
     view(&app, &idle).await
 }
 
+/// Путь к примеру-калькулятору: лежит рядом с программой (в сборке и при разработке).
+fn calc_example_path() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let path = exe
+        .parent()?
+        .join(format!("snapmatch-calc-mcp{}", std::env::consts::EXE_SUFFIX));
+    path.exists().then_some(path)
+}
+
+/// Добавить пример MCP-сервера: калькулятор (snapmatch-calc-mcp рядом с программой).
+#[tauri::command]
+pub async fn add_calc_example(
+    app: State<'_, App>,
+    idle: State<'_, IdleHost>,
+) -> Result<McpView, String> {
+    let path = calc_example_path().ok_or(
+        "Калькулятор не найден рядом с программой. При сборке из исходников: cargo build -p snapmatch-calc-mcp.",
+    )?;
+    let s = read_settings(&app.dir).unwrap_or_default();
+    let taken = |n: &str| {
+        s.mcp
+            .servers
+            .iter()
+            .any(|v| v.get("name").and_then(Value::as_str).map(str::trim) == Some(n))
+    };
+    let name = ["calc", "calc-example", "calc-2", "calc-3"]
+        .into_iter()
+        .find(|n| !taken(n))
+        .ok_or("Пример уже добавлен.")?;
+    let command = path.display().to_string();
+    edit_settings(&app, move |s: &mut Settings| {
+        s.mcp.servers.push(json!({
+            "name": name,
+            "enabled": true,
+            "transport": "stdio",
+            "command": command,
+            "args": [],
+            "cwd": "",
+            "url": "",
+            "env": {},
+            "auto_start": true,
+            "access": {"admin": true, "private": true, "group": true, "secretary": false},
+            "description": "Пример: калькулятор. Считает арифметические выражения.",
+            "tools": []
+        }));
+    })?;
+    sync_bot(&app);
+    view(&app, &idle).await
+}
+
 fn server_name(app: &App, index: usize) -> Result<String, String> {
     read_settings(&app.dir)
         .and_then(|s| {

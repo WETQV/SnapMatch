@@ -1,0 +1,18 @@
+[package]
+name = "snapmatch-calc-mcp"
+description = "Пример MCP-сервера для SnapMatch: калькулятор по stdio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "snapmatch-calc-mcp"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -210,6 +210,8 @@ SnapMatch-rust/
 - [ ] Windows: NSIS или MSI от Tauri, либо текущий Inno Setup поверх exe
 - [ ] Linux: `.deb` (Tauri bundler), зависимость от `libwebkit2gtk-4.1-0`
 - [ ] GitHub Actions: сборка, тесты, релиз
+- [ ] Класть `snapmatch-calc-mcp` рядом с программой (пример MCP; Tauri `externalBin`),
+      и собирать его до тестов: на нём тест `snapmatch-mcp/tests/calc.rs`
 - [ ] Удалить Python-код, `snapmatch.spec`, `requirements*.txt`; обновить README и CHANGELOG
 - [ ] Версия 2.0.0
 

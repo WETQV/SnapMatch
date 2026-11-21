@@ -78,6 +78,16 @@
     }
   }
 
+  async function addExample(): Promise<void> {
+    error = null;
+    notice = null;
+    if (await run(api.addCalcExample(), undefined, (e) => (topError = e))) {
+      const added = data?.servers.at(-1);
+      if (added) open(added);
+      notice = "Калькулятор добавлен. Нажми «Подключить», чтобы увидеть его инструмент.";
+    }
+  }
+
   async function save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     if (!form) return;
@@ -157,7 +167,10 @@
       <section class="panel" aria-labelledby="srv-title">
         <div class="list-head">
           <h2 id="srv-title">Серверы</h2>
-          <button type="button" class="btn small primary" onclick={() => open(null)}>Добавить сервер</button>
+          <div class="head-actions">
+            <button type="button" class="btn small" use:tip={{ title: "Пример: калькулятор", text: "Добавляет готовый сервер из комплекта SnapMatch с одним инструментом: считает выражения вроде (2 + 3) * 4. Удобно проверить, как бот работает с MCP, и посмотреть настройки на живом примере." }} onclick={addExample}>Пример: калькулятор</button>
+            <button type="button" class="btn small primary" onclick={() => open(null)}>Добавить сервер</button>
+          </div>
         </div>
         {#if data.servers.length === 0}
           <p class="muted">Серверов нет. Добавь первый: для запуска процессом нужна команда (node, python, npx), для удалённого нужен адрес.</p>
@@ -364,6 +377,7 @@
   .top { display: grid; gap: 8px; }
 
   section { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 420px; overflow: auto; }
   .pick {

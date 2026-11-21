@@ -297,6 +297,7 @@ export const api = {
   mcp: () => call<McpView>("mcp"),
   setMcp: (p: { enabled?: boolean; timeout?: number; maxCalls?: number; maxChars?: number }) => call<McpView>("set_mcp", p),
   saveServer: (index: number | null, server: McpServerInput) => call<McpView>("save_server", { index, server }),
+  addCalcExample: () => call<McpView>("add_calc_example"),
   deleteServer: (index: number) => call<McpView>("delete_server", { index }),
   connectServer: (index: number) => call<McpView>("connect_server", { index }),
   stopServer: (index: number) => call<McpView>("stop_server", { index }),

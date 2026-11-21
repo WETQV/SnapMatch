@@ -506,6 +506,7 @@ fn main() {
             mcp::mcp,
             mcp::set_mcp,
             mcp::save_server,
+            mcp::add_calc_example,
             mcp::delete_server,
             mcp::connect_server,
             mcp::stop_server,

@@ -3627,6 +3627,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "snapmatch-calc-mcp"
+version = "2.0.0-alpha.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "snapmatch-cli"
 version = "2.0.0-alpha.0"
 dependencies = [
