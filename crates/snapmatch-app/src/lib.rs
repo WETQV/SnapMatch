@@ -549,6 +549,10 @@ pub fn run() {
                 let frameless = read_settings(&dir).is_none_or(|s| s.ui_frameless);
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.set_decorations(!frameless);
+                    // Превью телефонной раскладки на компьютере: SNAPMATCH_PREVIEW_PHONE=1.
+                    if std::env::var_os("SNAPMATCH_PREVIEW_PHONE").is_some() {
+                        let _ = w.set_size(tauri::LogicalSize::new(400.0, 860.0));
+                    }
                 }
             }
             app.manage(App {
