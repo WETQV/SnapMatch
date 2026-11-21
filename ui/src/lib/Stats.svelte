@@ -54,7 +54,7 @@
     {#each items as it (it.key)}
       <li>
         <span class="name" use:fadeOverflow>{names[it.key] ?? it.key}</span>
-        <span class="track" aria-hidden="true"><span class="bar" style:width={`${(it.count / top) * 100}%`}></span></span>
+        <span class="track" aria-hidden="true"><span class="bar" style:transform={`scaleX(${it.count / top})`}></span></span>
         <span class="n">{compact(it.count)}</span>
       </li>
     {/each}
@@ -107,7 +107,9 @@
                 <span class="when">{when(s.started)}</span>
                 <span class="dur">{duration(s.duration_secs)}</span>
                 <span class="meta">
-                  {s.requests} запр. · ответ {secs(s.avg_response_secs)}{#if s.input_tokens + s.output_tokens > 0} · {compact(s.input_tokens + s.output_tokens)} ток.{/if}
+                  <span>{s.requests} запр.</span>
+                  <span>ответ {secs(s.avg_response_secs)}</span>
+                  {#if s.input_tokens + s.output_tokens > 0}<span>{compact(s.input_tokens + s.output_tokens)} ток.</span>{/if}
                 </span>
               </li>
             {/each}
@@ -125,8 +127,8 @@
               {#each data.tools as t (`${t.server}/${t.tool}`)}
                 <li>
                   <span class="name" use:fadeOverflow><span class="mono">{t.tool}</span> <span class="muted">{t.server}</span></span>
-                  <span class="track" aria-hidden="true"><span class="bar" style:width={`${(t.calls / toolMax) * 100}%`}></span></span>
-                  <span class="n">{t.calls}{#if t.errors > 0}<span class="err"> · {t.errors} ош.</span>{/if}</span>
+                  <span class="track" aria-hidden="true"><span class="bar" style:transform={`scaleX(${t.calls / toolMax})`}></span></span>
+                  <span class="n">{t.calls}{#if t.errors > 0}<span class="err">, {t.errors} ош.</span>{/if}</span>
                 </li>
               {/each}
             </ul>
@@ -168,20 +170,22 @@
 
   .sessions { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 2px; }
   .sessions li {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 10px; border-radius: 6px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 12px; border-radius: 6px;
   }
   .sessions li:nth-child(odd) { background: var(--raised); }
   .when { font-size: 14px; }
   .dur { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .meta { grid-column: 1 / -1; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
   .side { gap: 20px; }
   .block { display: grid; gap: 8px; }
-  .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .bars li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(40px, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+  .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .bars li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(40px, 1fr) auto; gap: 12px; align-items: center; font-size: 13px; }
   .name { min-width: 0; white-space: nowrap; overflow: hidden; }
   .track { height: 8px; border-radius: 4px; background: var(--raised); overflow: hidden; }
-  .bar { display: block; height: 100%; border-radius: 4px; background: var(--accent); opacity: .75; transition: width .3s var(--ease); }
+  .bar { display: block; height: 100%; border-radius: 4px; background: var(--accent); opacity: .75; transform-origin: left; transition: transform .3s var(--ease); }
+  h1, h2 { text-wrap: balance; }
+  @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
   .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .err { color: var(--error); }
   .mono { font-family: var(--font-mono); font-size: 12px; }
