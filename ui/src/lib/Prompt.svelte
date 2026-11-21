@@ -69,6 +69,8 @@
 
   // ── Плейсхолдеры: кнопка со списком и автодополнение после «{{» ──
   let menuOpen = $state(false);
+  /** С какой стороны кнопки раскрыть меню, чтобы оно не ушло за край окна. */
+  let menuAlign = $state<"left" | "right">("right");
   let menuQuery = $state("");
   let menuActive = $state(0);
   /** Автодополнение: позиция «{{» в тексте, фильтр, координаты под курсором. */
@@ -89,7 +91,7 @@
       return;
     }
     const { x, y, line } = caretXY(el, pos);
-    const next = { start: pos - m[0].length, filter: m[1], x: Math.min(x, el.clientWidth - 260), y: y + line + 4 };
+    const next = { start: pos - m[0].length, filter: m[1], x: Math.min(x, el.clientWidth - Math.min(260, el.clientWidth - 16) - 8), y: y + line + 4 };
     if (!ac || ac.filter !== next.filter) acActive = 0;
     ac = next;
   }
@@ -197,10 +199,14 @@
               class="btn small"
               aria-haspopup="dialog"
               aria-expanded={menuOpen}
-              onclick={() => { menuOpen = !menuOpen; menuQuery = ""; menuActive = 0; }}
+              onclick={(e) => {
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                menuAlign = r.right >= Math.min(340, window.innerWidth - 16) + 8 ? "right" : "left";
+                menuOpen = !menuOpen; menuQuery = ""; menuActive = 0;
+              }}
             >Вставить плейсхолдер</button>
             {#if menuOpen}
-              <div class="ph-pop" role="dialog" aria-label="Плейсхолдеры">
+              <div class="ph-pop" class:left={menuAlign === "left"} role="dialog" aria-label="Плейсхолдеры">
                 <label class="sr-only" for="ph-search">Поиск плейсхолдера</label>
                 <!-- svelte-ignore a11y_autofocus -->
                 <input id="ph-search" class="ph-search" placeholder="Поиск" bind:value={menuQuery} oninput={() => (menuActive = 0)} onkeydown={menuKey} autofocus autocomplete="off" />
@@ -368,10 +374,11 @@
   .editor-head .title { display: grid; gap: 2px; }
   .ph-menu { position: relative; }
   .ph-pop {
-    position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 340px; display: grid; gap: 6px; padding: 8px;
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(340px, calc(100vw - 32px)); display: grid; gap: 8px; padding: 8px;
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
     border-radius: var(--r-bubble) var(--r-tail) var(--r-bubble) var(--r-bubble);
   }
+  .ph-pop.left { right: auto; left: 0; border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble); }
   .ph-search {
     width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; outline: none;
   }
@@ -385,7 +392,7 @@
   .editor-wrap { position: relative; display: flex; flex-direction: column; }
   .editor-wrap textarea { flex: 1; }
   .ph-ac {
-    position: absolute; z-index: 40; width: 260px; padding: 4px;
+    position: absolute; z-index: 40; width: min(260px, calc(100% - 16px)); padding: 4px;
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
     border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble);
   }

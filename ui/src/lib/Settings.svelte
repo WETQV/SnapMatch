@@ -20,6 +20,7 @@
   }
 
   let picking = $state(false);
+  let pickerRight = $state(false);
 
   /** Щелчок мимо панели выбора цвета — как «Отмена». */
   function outside(node: HTMLElement) {
@@ -96,7 +97,12 @@
             aria-haspopup="dialog"
             aria-expanded={picking}
             aria-label="Свой цвет акцента"
-            onclick={() => (picking = !picking)}
+            onclick={(e) => {
+              // Палитра 272px: если справа от кнопки не помещается, раскрываем влево.
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              pickerRight = r.left + 280 > window.innerWidth - 8;
+              picking = !picking;
+            }}
           >
             <span class="custom-swatch" data-active={look.accent !== "system" && custom !== null} style:--c={custom ?? "transparent"}>
               <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
@@ -104,7 +110,7 @@
             Свой
           </button>
           {#if picking}
-            <div class="picker-pop">
+            <div class="picker-pop" class:right={pickerRight}>
               <ColorPicker
                 value={custom ?? current}
                 onpreview={(hex) => applyAccent(hex)}
@@ -165,5 +171,6 @@
   .custom:focus-visible .custom-swatch { outline: 2px solid var(--accent); outline-offset: 2px; }
   .custom-wrap { position: relative; }
   .picker-pop { position: absolute; left: 0; top: calc(100% + 8px); z-index: 45; }
+  .picker-pop.right { left: auto; right: 0; }
 
 </style>
