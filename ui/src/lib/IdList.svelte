@@ -55,9 +55,9 @@
   .chip svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
   .mono { font-family: var(--font-mono); font-size: 13px; }
   .empty { font-size: 13px; color: var(--muted); }
-  .add { display: flex; gap: 8px; }
+  .add { display: flex; gap: 8px; min-width: 0; max-width: 100%; }
   .add input {
-    width: 140px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-panel);
+    flex: 0 1 140px; width: 140px; min-width: 0; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-panel);
     background: var(--bg); font-family: var(--font-mono); font-size: 13px; outline: none;
   }
   .add input:focus { border-color: var(--accent); }

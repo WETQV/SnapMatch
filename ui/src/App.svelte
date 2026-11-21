@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Оболочка: навигация (сбоку на ПК, снизу на телефоне) и текущий раздел.
+  // Оболочка: навигация (сбоку на широком окне, меню-шторка справа на узком и телефоне) и текущий раздел.
   import { onMount } from "svelte";
   import { fly, fade } from "svelte/transition";
   import { api, inApp, onPhone, type Status } from "./lib/api";
@@ -31,15 +31,12 @@
     { id: "journal", name: "Журнал" },
     { id: "settings", name: "Настройки" },
   ];
-  /** На телефоне внизу только эти; остальные и «Справка» — в «Ещё». */
-  const MAIN: Section[] = ["home", "chats", "models", "settings"];
-  const MORE: { id: Section; name: string }[] = [
-    ...SECTIONS.filter((s) => !MAIN.includes(s.id)),
-    { id: "help", name: "Справка" },
-  ];
+  /** В меню-шторке: все разделы и «Справка» (на узком окне подсказки при наведении не работают). */
+  const MENU: { id: Section; name: string }[] = [...SECTIONS, { id: "help", name: "Справка" }];
 
   let narrow = $state(false);
-  let moreOpen = $state(false);
+  let menuOpen = $state(false);
+  let trigger = $state<HTMLButtonElement | null>(null);
 
   let section = $state<Section>("home");
   let direction = $state(1);
@@ -47,7 +44,7 @@
   let statusError = $state<string | null>(null);
 
   function go(next: Section): void {
-    moreOpen = false;
+    menuOpen = false;
     if (next === section) return;
     direction = SECTIONS.findIndex((s) => s.id === next) > SECTIONS.findIndex((s) => s.id === section) ? 1 : -1;
     section = next;
@@ -57,6 +54,7 @@
     const mq = matchMedia("(max-width: 760px)");
     const sync = () => {
       narrow = mq.matches;
+      if (!narrow) menuOpen = false;
       if (!narrow && section === "help") section = "home";
     };
     sync();
@@ -73,42 +71,90 @@
     };
   });
 
-  const inMore = $derived(MORE.some((m) => m.id === section));
-
-  /** Открытое «Ещё» сразу принимает фокус клавиатуры. */
-  function focusFirst(node: HTMLElement) {
-    node.querySelector<HTMLElement>("button")?.focus();
+  /** Открытая шторка: фокус на текущем разделе, Esc закрывает, после закрытия фокус — на кнопку «Меню». */
+  function drawer(node: HTMLElement) {
+    requestAnimationFrame(() =>
+      (node.querySelector<HTMLElement>("[aria-current='page']") ?? node.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true }),
+    );
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (menuOpen = false);
+    window.addEventListener("keydown", esc);
+    const back = trigger;
+    return {
+      destroy() {
+        window.removeEventListener("keydown", esc);
+        back?.focus({ preventScroll: true });
+      },
+    };
   }
+
+  const framed = $derived(inApp && !onPhone && look.frameless);
 
   const d = (ms: number) => (motionOn() ? ms : 0);
 </script>
 
-<div class="window" class:framed={inApp && !onPhone && look.frameless}>
-{#if inApp && !onPhone && look.frameless}<Titlebar />{/if}
-<div class="shell">
-  <nav class="nav" aria-label="Разделы">
-    {#if !(inApp && !onPhone && look.frameless)}<div class="wordmark" aria-label="SnapMatch">Snap<span>Match</span></div>{/if}
-    <ul>
-      {#each narrow ? SECTIONS.filter((s) => MAIN.includes(s.id)) : SECTIONS as s (s.id)}
-        <li>
-          <button type="button" aria-current={section === s.id ? "page" : undefined} onclick={() => go(s.id)}>{s.name}</button>
-        </li>
-      {/each}
-      {#if narrow}
-        <li>
-          <button type="button" aria-expanded={moreOpen} aria-current={inMore ? "page" : undefined} onclick={() => (moreOpen = !moreOpen)}>Ещё</button>
-        </li>
-      {/if}
-    </ul>
-  </nav>
+{#snippet menuButton(compact: boolean)}
+  <button
+    type="button"
+    class="menu-trigger"
+    class:compact
+    bind:this={trigger}
+    aria-expanded={menuOpen}
+    aria-controls="app-menu"
+    onclick={() => (menuOpen = true)}
+  >
+    <span>Меню</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+  </button>
+{/snippet}
 
-  {#if narrow && moreOpen}
-    <!-- Подложка закрывает «Ещё» касанием мимо; с клавиатуры — Esc. -->
-    <div class="scrim" role="presentation" onclick={() => (moreOpen = false)} transition:fade={{ duration: d(120) }}></div>
-    <div class="more" use:focusFirst role="dialog" aria-label="Ещё разделы" tabindex="-1" onkeydown={(e) => e.key === "Escape" && (moreOpen = false)} transition:fly={{ y: 16, duration: d(180) }}>
-      {#each MORE as m (m.id)}
-        <button type="button" aria-current={section === m.id ? "page" : undefined} onclick={() => go(m.id)}>{m.name}</button>
-      {/each}
+{#snippet compactMenu()}{@render menuButton(true)}{/snippet}
+
+<div class="window" class:topped={framed || narrow}>
+{#if framed}
+  {#if narrow}<Titlebar extra={compactMenu} />{:else}<Titlebar />{/if}
+{:else if narrow}
+  <header class="topbar">
+    <div class="wordmark" aria-label="SnapMatch">Snap<span>Match</span></div>
+    {@render menuButton(false)}
+  </header>
+{/if}
+<div class="shell">
+  {#if !narrow}
+    <nav class="nav" aria-label="Разделы">
+      {#if !framed}<div class="wordmark" aria-label="SnapMatch">Snap<span>Match</span></div>{/if}
+      <ul>
+        {#each SECTIONS as s (s.id)}
+          <li>
+            <button type="button" aria-current={section === s.id ? "page" : undefined} onclick={() => go(s.id)}>{s.name}</button>
+          </li>
+        {/each}
+      </ul>
+    </nav>
+  {/if}
+
+  {#if narrow && menuOpen}
+    <div class="drawer" transition:fade={{ duration: d(200) }}>
+      <!-- Подложка закрывает меню касанием мимо; с клавиатуры — Esc. -->
+      <div class="backdrop" role="presentation" onclick={() => (menuOpen = false)}></div>
+      <div id="app-menu" class="panel" role="dialog" aria-modal="true" aria-label="Меню" use:drawer transition:fly={{ x: 360, duration: d(280), opacity: 1 }}>
+        <div class="panel-head">
+          <div class="wordmark" aria-hidden="true">Snap<span>Match</span></div>
+          <button type="button" class="close" aria-label="Закрыть меню" onclick={() => (menuOpen = false)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <nav aria-label="Разделы">
+          <ul class="menu" use:fadeScroll>
+            {#each MENU as m (m.id)}
+              <li>
+                <button type="button" aria-current={section === m.id ? "page" : undefined} onclick={() => go(m.id)}>
+                  {m.name}{#if section === m.id}<span class="here">вы здесь</span>{/if}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </nav>
+      </div>
     </div>
   {/if}
 
@@ -146,7 +192,7 @@
 
 <style>
   .window { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr); }
-  .window.framed { grid-template-rows: auto minmax(0, 1fr); }
+  .window.topped { grid-template-rows: auto minmax(0, 1fr); }
   .shell { min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
   .nav { border-right: 1px solid var(--border); padding: 20px 12px; display: flex; flex-direction: column; gap: 24px; background: var(--bg); }
   .wordmark { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; padding-inline: 12px; }
@@ -162,32 +208,64 @@
   .content { overflow: auto; display: flex; flex-direction: column; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 0 24px; }
   /* Раздел занимает всё окно: по ширине и по высоте (DESIGN.md). */
   /* Отступ снизу — у страницы, а не у прокручиваемого блока: WebKit теряет padding-bottom у overflow-контейнера. */
-  .page { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 24px; }
+  .page { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); }
   /* Раздел «на всю высоту» (списки со своей прокруткой) зажат окном; остальные растут и прокручиваются целиком. */
   @media (min-width: 901px) { .page:has(> :global(.screen.fit)) { flex: 1 1 0; min-height: 0; } }
 
-  /* Телефон: навигация снизу, крупные цели касания. */
+  /* Узкое окно и телефон: одна шапка сверху (название и «Меню»), разделы — в шторке справа. */
   @media (max-width: 760px) {
-    .shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
-    .nav {
-      grid-row: 2; flex-direction: row; align-items: center; gap: 0; padding: 4px 8px;
-      padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
-      border-right: 0; border-top: 1px solid var(--border); background: var(--surface);
-    }
-    .wordmark { display: none; }
-    .nav ul { grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
-    .nav button { text-align: center; }
-    .content { grid-row: 1; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); }
+    .shell { grid-template-columns: minmax(0, 1fr); }
+    .content { padding: 16px max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); }
   }
-  .scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); }
-  .more {
-    position: fixed; z-index: 31; left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 8px; outline: none;
-    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
-    border-radius: var(--r-bubble) var(--r-bubble) var(--r-tail) var(--r-bubble);
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px;
+    padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+    border-bottom: 1px solid var(--border); background: var(--bg);
   }
-  .more button {
-    min-height: 48px; border: 0; border-radius: var(--r-panel); background: none; color: var(--text); font-size: 15px; text-align: left; padding: 8px 14px;
+  .topbar .wordmark { padding: 0; }
+
+  .menu-trigger {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 16px;
+    border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); color: var(--text);
+    font-size: 14px; font-weight: 500;
+    transition: border-color .15s var(--ease), background-color .15s var(--ease);
   }
-  .more button:hover, .more button[aria-current="page"] { background: var(--raised); }
+  .menu-trigger:hover, .menu-trigger[aria-expanded="true"] { border-color: var(--accent); }
+  .menu-trigger:active { transform: translateY(1px); }
+  .menu-trigger svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  /* В своей рамке окна: ниже, под кнопки окна. */
+  .menu-trigger.compact { min-height: 30px; padding: 0 8px 0 12px; font-size: 13px; }
+  .menu-trigger.compact svg { width: 16px; height: 16px; }
+
+  .drawer { position: fixed; inset: 0; z-index: 50; overflow: hidden; }
+  .backdrop { position: absolute; inset: 0; background: var(--scrim); }
+  .panel {
+    position: absolute; inset-block: 0; right: 0; width: min(320px, 86vw); display: flex; flex-direction: column; gap: 8px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-tip);
+    border-radius: var(--r-bubble) 0 0 var(--r-bubble); outline: none;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 0 12px 12px; border-bottom: 1px solid var(--border);
+  }
+  .panel-head .wordmark { padding: 0; }
+  .close {
+    width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-panel);
+    background: none; color: var(--muted); transition: background-color .15s var(--ease), color .15s var(--ease);
+  }
+  .close:hover { background: var(--raised); color: var(--text); }
+  .close svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .panel nav { min-height: 0; display: flex; flex-direction: column; }
+  .menu { list-style: none; margin: 0; padding: 4px 0 0; display: grid; align-content: start; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
+  .menu button {
+    width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+    border: 0; border-radius: var(--r-panel); background: none; color: var(--text); font-size: 15px; font-weight: 500; text-align: left;
+    transition: background-color .15s var(--ease), color .15s var(--ease);
+  }
+  .menu button:hover { background: var(--raised); }
+  /* Открытый раздел: тихо, цветом текста и подписью «вы здесь», без заливки. */
+  .menu button[aria-current="page"] { color: var(--accent); }
+  .here { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { .menu-trigger:active { transform: none; } }
 </style>

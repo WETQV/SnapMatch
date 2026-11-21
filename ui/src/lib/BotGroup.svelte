@@ -139,6 +139,8 @@
   .group h2 { font-size: 17px; margin-bottom: 8px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
   .label { min-width: 96px; font-size: 14px; }
+  /* Узко: подпись над содержимым, иначе поля и кнопки вылезают за край. */
+  @media (max-width: 520px) { .row { flex-direction: column; align-items: stretch; } .label { min-width: 0; } }
   .value { min-width: 0; }
   .note { flex-basis: 100%; font-size: 13px; }
   .ok { color: var(--ok); }
