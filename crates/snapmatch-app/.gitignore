@@ -1,1 +1,6 @@
-gen/
+# Сгенерированное Tauri при сборке; Android-проект (gen/android) — в git, его сборка — нет.
+gen/schemas/
+gen/android/**/build/
+gen/android/.gradle/
+gen/android/local.properties
+gen/android/app/src/main/jniLibs/
