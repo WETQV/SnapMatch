@@ -227,11 +227,12 @@ SnapMatch-rust/
       `main.rs` только вызывает её; каталог данных на телефоне — `app_data_dir()` системы
 - [x] Интерфейс: на телефоне нет своей рамки и «Открыть папку»
 - [x] Rust-цели: aarch64/armv7/x86_64/i686-linux-android
-- [ ] Установить JDK, SDK, NDK (нужно разрешение владельца), `cargo install tauri-cli`
-- [ ] `cargo tauri android init`, проект `crates/snapmatch-app/gen/android` в git;
-      minSdk 26, targetSdk/compileSdk 37
-- [ ] Проверить, что всё ядро собирается под aarch64-linux-android (sqlite через NDK clang,
-      process-wrap, zip, pdf-extract)
+- [x] Установить JDK, SDK, NDK, `cargo install tauri-cli`
+- [x] `cargo tauri android init`, проект `crates/snapmatch-app/gen/android` в git;
+      minSdk 24, targetSdk/compileSdk 37
+- [x] Всё ядро собирается под aarch64-linux-android; отладочный APK собирается
+      (`cargo tauri android build --debug --target aarch64 --apk`)
+- [ ] Проверить на устройстве; release-сборка с подписью
 - [ ] Сборка Tauri 2 под Android (затем iOS) из того же проекта; ядро (`snapmatch-core`,
       `-llm`, `-bot`, `-telegram`) уже собирается без изменений: SQLite `bundled`,
       rustls + ring, reqwest
