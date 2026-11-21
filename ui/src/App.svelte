@@ -2,7 +2,7 @@
   // Оболочка: навигация (сбоку на ПК, снизу на телефоне) и текущий раздел.
   import { onMount } from "svelte";
   import { fly, fade } from "svelte/transition";
-  import { api, inApp, type Status } from "./lib/api";
+  import { api, inApp, onPhone, type Status } from "./lib/api";
   import { look, motionOn } from "./lib/appearance.svelte";
   import Titlebar from "./lib/Titlebar.svelte";
   import { fadeScroll } from "./lib/fade";
@@ -83,11 +83,11 @@
   const d = (ms: number) => (motionOn() ? ms : 0);
 </script>
 
-<div class="window" class:framed={inApp && look.frameless}>
-{#if inApp && look.frameless}<Titlebar />{/if}
+<div class="window" class:framed={inApp && !onPhone && look.frameless}>
+{#if inApp && !onPhone && look.frameless}<Titlebar />{/if}
 <div class="shell">
   <nav class="nav" aria-label="Разделы">
-    {#if !(inApp && look.frameless)}<div class="wordmark" aria-label="SnapMatch">Snap<span>Match</span></div>{/if}
+    {#if !(inApp && !onPhone && look.frameless)}<div class="wordmark" aria-label="SnapMatch">Snap<span>Match</span></div>{/if}
     <ul>
       {#each narrow ? SECTIONS.filter((s) => MAIN.includes(s.id)) : SECTIONS as s (s.id)}
         <li>

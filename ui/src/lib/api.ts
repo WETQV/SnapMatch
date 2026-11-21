@@ -255,6 +255,8 @@ export interface AppSettings {
 
 /** Окно открыто в обычном браузере (разработка интерфейса), а не в приложении. */
 export const inApp = isTauri();
+/** Телефон (Android/iOS): нет оконной рамки, папок и наведения мышью. */
+export const onPhone = /Android|iPhone|iPad/i.test(navigator.userAgent);
 
 const NOT_IN_APP = "Интерфейс открыт вне приложения: данные бота доступны только в окне SnapMatch.";
 

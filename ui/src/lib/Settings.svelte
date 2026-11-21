@@ -2,7 +2,7 @@
   // Настройки: Бот, Доступ, Сообщения, Меню в Telegram, Оформление, Данные.
   import { BRAND, PRESETS, applyAccent, isHex } from "./accent";
   import ColorPicker from "./ColorPicker.svelte";
-  import { inApp } from "./api";
+  import { inApp, onPhone } from "./api";
   import { THEMES, apply, look, update } from "./appearance.svelte";
   import BotGroup from "./BotGroup.svelte";
   import SettingsGroups from "./SettingsGroups.svelte";
@@ -61,7 +61,7 @@
         <span class="label" id="motion-label">Анимации</span>
         <Switch checked={look.animations} labelledby="motion-label" on="Включены" off="Выключены" onchange={(v) => set({ animations: v })} />
       </div>
-      {#if inApp}
+      {#if inApp && !onPhone}
         <div class="cell" use:tip={"look.frameless"}>
           <span class="label" id="frame-label">Рамка окна</span>
           <Switch checked={look.frameless} labelledby="frame-label" on="Своя" off="Системная" onchange={(v) => set({ frameless: v })} />

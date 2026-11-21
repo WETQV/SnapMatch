@@ -1,7 +1,7 @@
 <script lang="ts">
   // Журнал: что происходило с ботом, ошибки и предупреждения по умолчанию, новые сверху.
   import { onMount } from "svelte";
-  import { api, inApp, type JournalView } from "./api";
+  import { api, inApp, onPhone, type JournalView } from "./api";
   import { fadeScroll } from "./fade";
 
   let data = $state<JournalView | null>(null);
@@ -61,7 +61,7 @@
       {#if logsDir}
         <div class="files">
           <span class="mono path">{logsDir}</span>
-          <button type="button" class="btn small" onclick={() => api.openLogsDir().then(() => (openError = null), (e) => (openError = String(e)))}>Открыть папку</button>
+          {#if !onPhone}<button type="button" class="btn small" onclick={() => api.openLogsDir().then(() => (openError = null), (e) => (openError = String(e)))}>Открыть папку</button>{/if}
           <button type="button" class="btn small" onclick={() => navigator.clipboard?.writeText(logsDir ?? "").catch(() => {})}>Копировать путь</button>
         </div>
         {#if openError}<p class="problem">{openError}</p>{/if}
