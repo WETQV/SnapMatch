@@ -82,21 +82,25 @@
       <p class="muted">Токен бота не задан. Без него бот не подключится к Telegram.</p>
     {/if}
 
-    <div class="actions">
-      <button
-        type="button"
-        class="btn"
-        class:primary={botState !== "running" && !(status && !status.token_set)}
-        disabled={busy || !status || (botState === "stopped" && !status.token_set)}
-        onclick={toggle}
-        use:tip={"home.toggle"}
-      >
-        {botState === "running" ? "Остановить бота" : botState === "stopped" ? "Запустить бота" : LABEL[botState]}
-      </button>
-      {#if botState === "stopped" && status && !status.token_set}
-        <button type="button" class="btn primary" onclick={() => onOpen("settings")}>Указать токен</button>
-      {/if}
-    </div>
+    {#if busy}
+      <p class="muted">{botState === "starting" ? "Подключаемся к Telegram…" : "Завершаем текущую работу…"}</p>
+    {:else}
+      <div class="actions">
+        <button
+          type="button"
+          class="btn"
+          class:primary={botState !== "running" && !(status && !status.token_set)}
+          disabled={!status || (botState === "stopped" && !status.token_set)}
+          onclick={toggle}
+          use:tip={"home.toggle"}
+        >
+          {botState === "running" ? "Остановить бота" : "Запустить бота"}
+        </button>
+        {#if botState === "stopped" && status && !status.token_set}
+          <button type="button" class="btn primary" onclick={() => onOpen("settings")}>Указать токен</button>
+        {/if}
+      </div>
+    {/if}
     {#if actionError}<p class="problem" role="alert">{actionError}</p>{/if}
 
     {#if status}

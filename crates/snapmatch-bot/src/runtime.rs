@@ -273,6 +273,7 @@ impl Runtime {
             Some(url) => Bot::with_api_url(http.clone(), token, url),
             None => Bot::new(http.clone(), token),
         };
+        tracing::info!("проверяем подключение к Telegram");
         let me = bot.get_me().await?;
         let identity = BotIdentity {
             id: me.id,

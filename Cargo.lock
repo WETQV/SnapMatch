@@ -3990,7 +3990,9 @@ name = "snapmatch-app"
 version = "2.0.0-alpha.0"
 dependencies = [
  "anyhow",
+ "jni 0.22.4",
  "rusqlite",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "snapmatch-bot",

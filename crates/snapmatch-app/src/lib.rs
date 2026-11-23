@@ -3,6 +3,8 @@
 //!
 //! Без заставки: оболочка открывается сразу, данные подгружаются на месте (DESIGN.md).
 
+#[cfg(target_os = "android")]
+mod android;
 mod chats;
 #[cfg(desktop)]
 mod desktop;
@@ -152,9 +154,22 @@ fn start_bot(handle: AppHandle, app: State<'_, App>) -> Result<(), String> {
     emit_status(&handle);
     let dir = app.dir.clone();
     tauri::async_runtime::spawn(async move {
-        // Процессы MCP, запущенные окном, закрываются: подключения переходят к боту.
-        mcp::release_idle(&handle.state::<mcp::IdleHost>()).await;
-        let result = Runtime::start(dir).await;
+        let startup = handle.clone();
+        tracing::info!("запуск бота из окна");
+        let result = tokio::spawn(async move {
+            tokio::time::timeout(Duration::from_secs(25), async move {
+                // Процессы MCP, запущенные окном, закрываются: подключения переходят к боту.
+                mcp::release_idle(&startup.state::<mcp::IdleHost>()).await;
+                Runtime::start(dir).await
+            })
+            .await
+            .map_err(|_| anyhow::anyhow!("Запуск занял слишком много времени. Проверь соединение с Telegram и попробуй снова."))?
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!(panic = e.is_panic(), "аварийно завершилась задача запуска бота");
+            Err(anyhow::anyhow!("Не удалось завершить запуск бота. Подробности в журнале."))
+        });
         let app = handle.state::<App>();
         match result {
             Ok(rt) => {

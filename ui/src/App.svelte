@@ -219,7 +219,7 @@
   }
   .topbar {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px;
-    padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+    padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
     border-bottom: 1px solid var(--border); background: var(--bg);
   }
   .topbar .wordmark { padding: 0; }

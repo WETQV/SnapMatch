@@ -14,6 +14,20 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val rustlsAndroidVersion = providers.fileContents(layout.projectDirectory.file("../../../../../Cargo.lock")).asText.map {
+    val marker = "name = \"rustls-platform-verifier-android\"\nversion = \""
+    val lockfile = it.replace("\r\n", "\n")
+    check(marker in lockfile) { "В Cargo.lock отсутствует rustls-platform-verifier-android" }
+    lockfile.substringAfter(marker).substringBefore('"')
+}
+
+repositories {
+    maven {
+        url = uri("https://raw.githubusercontent.com/rustls/rustls-platform-verifier/maven-archive/android-release-support/maven/")
+        content { includeGroup("org.rustls") }
+    }
+}
+
 android {
     compileSdk = 37
     namespace = "dev.snapmatch.app"
@@ -31,12 +45,6 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {
-                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
-                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
-            }
         }
         getByName("release") {
             optimization {
@@ -70,6 +78,7 @@ rust {
 }
 
 dependencies {
+    implementation("org.rustls:rustls-platform-verifier:${rustlsAndroidVersion.get()}")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
