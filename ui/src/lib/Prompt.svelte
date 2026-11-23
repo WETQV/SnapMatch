@@ -318,7 +318,8 @@
             </ul>
           {/if}
         {:else}
-          <div class="params">
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="params scroll" role="region" aria-label="Параметры генерации" tabindex="0" use:fadeScroll>
             {#each data.params as prm (prm.key)}
               <div class="param">
                 <label for={`p-${prm.key}`}>{prm.label}</label>
@@ -336,11 +337,11 @@
                 <span class="hint">{prm.hint}</span>
               </div>
             {/each}
-            <div class="param">
+            <div class="param placeholder">
               <label for="ph-model">Имя модели для {"{{model_name}}"}</label>
               <input id="ph-model" value={data.model_name} placeholder="как в настройках модели" onchange={(e) => run(api.setPlaceholderDefault("model_name", (e.currentTarget as HTMLInputElement).value), "Сохранено.", true)} />
             </div>
-            <div class="param">
+            <div class="param placeholder">
               <label for="ph-user">Имя собеседника, если его нет в Telegram</label>
               <input id="ph-user" value={data.user_name} placeholder="User" onchange={(e) => run(api.setPlaceholderDefault("user_name", (e.currentTarget as HTMLInputElement).value), "Сохранено.", true)} />
             </div>
@@ -417,12 +418,19 @@
   .icon-btn:hover { color: var(--error); background: var(--bg); }
   .icon-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 
-  .params { display: grid; gap: 4px; }
+  .params { display: grid; align-content: start; gap: 4px; }
   .param { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label field" "hint hint"; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
   .param:first-child { border-top: 0; }
-  .param label { grid-area: label; font-size: 14px; }
+  .param label { grid-area: label; font-size: 14px; overflow-wrap: anywhere; }
   .param :global(.unit-field), .param input { grid-area: field; }
-  .param input { width: 220px; }
+  .param.placeholder { grid-template-columns: minmax(0, 1fr) minmax(0, min(220px, 52%)); }
+  .param input { width: 100%; min-width: 0; }
+  @media (max-width: 900px) {
+    .params { max-height: none; overflow: visible; }
+  }
+  @media (max-width: 520px) {
+    .param.placeholder { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "field"; }
+  }
   .hint { grid-area: hint; font-size: 12px; color: var(--muted); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

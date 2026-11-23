@@ -1,6 +1,6 @@
 <script lang="ts">
   // Чаты: слева люди или группы, справа переписка выбранного чата и действия с ним.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { api, inApp, type ChatMessage, type ChatsView, type GroupRuleKey } from "./api";
   import { motionOn } from "./appearance.svelte";
   import { fadeOverflow } from "./clip";
@@ -28,20 +28,46 @@
   let notice = $state<string | null>(null);
   let confirm = $state<null | "ban" | "conversation" | "wipe" | "person">(null);
   let priority = $state(0);
+  let history = $state<HTMLOListElement | undefined>();
+  let disposed = false;
+  let listRequest = 0;
+  let messageRequest = 0;
+  let lastListRefresh = 0;
 
   const msg = (e: unknown) => String(e instanceof Error ? e.message : e);
 
   async function reload(): Promise<void> {
+    const request = ++listRequest;
+    lastListRefresh = performance.now();
     try {
-      data = await api.chats();
+      const next = await api.chats();
+      if (disposed || request !== listRequest) return;
+      data = next;
       loadError = null;
     } catch (e) {
-      loadError = msg(e);
+      if (!disposed && request === listRequest) loadError = msg(e);
     }
   }
 
   onMount(() => {
-    if (inApp) void reload();
+    if (!inApp) return;
+    let timer: number;
+    async function follow(): Promise<void> {
+      if (!document.hidden) {
+        const id = selected;
+        await Promise.all([
+          performance.now() - lastListRefresh >= 3_000 ? reload() : undefined,
+          id !== null ? refreshMessages(id) : undefined,
+        ]);
+      }
+      if (!disposed) timer = window.setTimeout(follow, 1_000);
+    }
+    void reload();
+    timer = window.setTimeout(follow, 1_000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   });
 
   const needle = $derived(query.trim().toLowerCase());
@@ -56,7 +82,26 @@
   const person = $derived(tab === "people" ? (data?.people.find((p) => p.telegram_id === selected) ?? null) : null);
   const group = $derived(tab === "groups" ? (data?.groups.find((g) => g.chat_id === selected) ?? null) : null);
 
-  async function open(id: number): Promise<void> {
+  async function refreshMessages(id: number): Promise<void> {
+    const request = ++messageRequest;
+    try {
+      const next = await api.chatMessages(id);
+      if (disposed || request !== messageRequest || selected !== id) return;
+      const list = history;
+      const followsLatest = list && list.scrollHeight - list.clientHeight - list.scrollTop <= 48;
+      const latestChanged = messages?.at(-1)?.id !== next.at(-1)?.id;
+      messages = next;
+      messagesError = null;
+      if (followsLatest && latestChanged) {
+        await tick();
+        if (selected === id && history === list) list.scrollTo({ top: list.scrollHeight, behavior: "instant" });
+      }
+    } catch (e) {
+      if (!disposed && request === messageRequest && selected === id) messagesError = msg(e);
+    }
+  }
+
+  function open(id: number): void {
     selected = id;
     confirm = null;
     actionError = null;
@@ -65,11 +110,7 @@
     messagesError = null;
     const p = data?.people.find((x) => x.telegram_id === id);
     if (tab === "people" && p) priority = p.priority;
-    try {
-      messages = await api.chatMessages(id);
-    } catch (e) {
-      messagesError = msg(e);
-    }
+    void refreshMessages(id);
   }
 
   function switchTab(t: Tab): void {
@@ -88,7 +129,7 @@
       else if (done) notice = done;
       confirm = null;
       await reload();
-      if (selected !== null) messages = await api.chatMessages(selected);
+      if (selected !== null) await refreshMessages(selected);
     } catch (e) {
       actionError = msg(e);
     }
@@ -120,11 +161,12 @@
 
   {#if !inApp}
     <p class="muted">Чаты доступны в окне SnapMatch.</p>
-  {:else if loadError}
+  {:else if loadError && !data}
     <p class="problem">Не удалось прочитать чаты: {loadError}</p>
   {:else if !data}
     <p class="muted">Загружаю чаты…</p>
   {:else}
+    {#if loadError}<p class="problem" role="status">Не удалось обновить список чатов: {loadError}</p>{/if}
     {#if tab === "groups"}
       <section class="panel rules" aria-labelledby="rules-title">
         <h2 id="rules-title" use:tip={"chats.rules"}>Правила для всех групп</h2>
@@ -239,14 +281,15 @@
 
           {#if messagesError}
             <p class="problem">Не удалось прочитать переписку: {messagesError}</p>
-          {:else if messages === null}
+          {/if}
+          {#if messages === null && !messagesError}
             <p class="muted">Загружаю переписку…</p>
-          {:else if messages.length === 0}
+          {:else if messages?.length === 0}
             <p class="muted">Сообщений нет: история пустая или очищена.</p>
-          {:else}
+          {:else if messages}
             <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <ol class="messages scroll" use:fadeScroll use:toBottom tabindex="0" aria-label="Переписка" class:smooth={motionOn()}>
+            <ol class="messages scroll" bind:this={history} use:fadeScroll use:toBottom tabindex="0" aria-label="Переписка" class:smooth={motionOn()}>
               {#each messages as m (m.id)}
                 <li class={kind(m)} class:summary={m.is_summary}>
                   <span class="by">
