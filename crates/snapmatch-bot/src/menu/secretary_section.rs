@@ -624,11 +624,14 @@ pub(super) async fn apply_input(
             let found =
                 c.rt.db
                     .run(move |db| {
-                        let Some(mut p) = store::profile(db, owner)? else {
+                        let tx =
+                            db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                        let Some(mut p) = store::profile(&tx, owner)? else {
                             return Ok(false);
                         };
                         p.system_prompt = prompt;
-                        store::save_profile(db, &p)?;
+                        store::save_profile_with_prompt_history(&tx, &p)?;
+                        tx.commit()?;
                         Ok(true)
                     })
                     .await

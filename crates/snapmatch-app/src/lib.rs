@@ -4,6 +4,8 @@
 //! Без заставки: оболочка открывается сразу, данные подгружаются на месте (DESIGN.md).
 
 mod chats;
+#[cfg(desktop)]
+mod desktop;
 mod mcp;
 mod models;
 mod prompt;
@@ -486,7 +488,10 @@ fn data_dir(app: &tauri::App) -> Result<DataDir, String> {
 /// Точка входа: на компьютере её вызывает `main`, на телефоне — оболочка Android/iOS.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = desktop::plugins(builder);
+    let result = builder
         .manage(mcp::IdleHost::default())
         .invoke_handler(tauri::generate_handler![
             status,
@@ -532,6 +537,11 @@ pub fn run() {
             secretary::secretary,
             secretary::add_secretary,
             secretary::save_secretary,
+            secretary::save_secretary_template,
+            secretary::delete_secretary_template,
+            secretary::secretary_chat,
+            secretary::set_secretary_chat,
+            secretary::clear_secretary_chat,
             secretary::delete_secretary,
             secretary::close_secretary_sessions,
             secretary::clear_secretary_history,
@@ -544,12 +554,19 @@ pub fn run() {
             settings_ui::set_setting
         ])
         .setup(|app| {
-            let dir = data_dir(app).map_err(|e| format!("не удалось определить каталог данных: {e}"))?;
+            let dir =
+                data_dir(app).map_err(|e| format!("не удалось определить каталог данных: {e}"))?;
             // Логи: файлы в <данные>/logs (14 дней), консоль и журнал в памяти для раздела «Журнал».
-            app.manage(LogGuard(snapmatch_bot::journal::init_logging(&dir.root().join("logs"))));
+            app.manage(LogGuard(snapmatch_bot::journal::init_logging(
+                &dir.root().join("logs"),
+            )));
+            if !dir.settings_file().exists() && !dir.root().join("config.json.bak").exists() {
+                SettingsStore::open(dir.clone())?.load()?;
+            }
             // Своя рамка: системный заголовок убираем, его рисует окно (DESIGN.md).
             #[cfg(desktop)]
             {
+                desktop::setup_tray(app);
                 let frameless = read_settings(&dir).is_none_or(|s| s.ui_frameless);
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.set_decorations(!frameless);
@@ -579,13 +596,22 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Закрытие окна останавливает бота корректно (не обрывая ответы на середине).
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                if let Bot::Running(rt) = &*lock(&window.state::<App>()) {
-                    rt.shutdown.cancel();
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                #[cfg(desktop)]
+                {
+                    api.prevent_close();
+                    desktop::quit(window.app_handle());
                 }
-                // Серверы MCP, запущенные окном, не должны пережить приложение.
-                tauri::async_runtime::block_on(mcp::release_idle(&window.state::<mcp::IdleHost>()));
+                #[cfg(mobile)]
+                {
+                    let _ = api;
+                    if let Bot::Running(rt) = &*lock(&window.state::<App>()) {
+                        rt.shutdown.cancel();
+                    }
+                    tauri::async_runtime::block_on(mcp::release_idle(
+                        &window.state::<mcp::IdleHost>(),
+                    ));
+                }
             }
         })
         .run(tauri::generate_context!());

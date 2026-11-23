@@ -1,11 +1,12 @@
 <script lang="ts">
   // Секретари: слева владельцы, справа карточка выбранного (правила, промпт, черновики, события).
   import { onMount } from "svelte";
-  import { api, inApp, type SecretaryOwnerView, type SecretaryProfile } from "./api";
+  import { api, inApp, type SecretaryOwnerView, type SecretaryProfile, type SecretaryTemplate } from "./api";
   import { fadeOverflow } from "./clip";
   import { fadeScroll } from "./fade";
   import { ago } from "./format";
   import Select from "./Select.svelte";
+  import SecretaryChat from "./SecretaryChat.svelte";
   import Switch from "./Switch.svelte";
   import { tip } from "./tooltip";
   import UnitField from "./UnitField.svelte";
@@ -50,6 +51,10 @@
   let notice = $state<string | null>(null);
   let confirm = $state<null | "clear" | "delete">(null);
   let ttl = $state("3600");
+  let templateName = $state("");
+  let templateBusy = $state(false);
+  let templateToDelete = $state<number | null>(null);
+  let ownerRequest = 0;
 
   const msg = (e: unknown) => String(e instanceof Error ? e.message : e);
 
@@ -74,14 +79,21 @@
   }
 
   async function open(owner: number): Promise<void> {
+    const request = ++ownerRequest;
     selected = owner;
+    view = null;
+    form = null;
     error = null;
     notice = null;
     confirm = null;
+    templateName = "";
+    templateToDelete = null;
+    templateBusy = false;
     try {
-      take(await api.secretary(owner));
+      const result = await api.secretary(owner);
+      if (request === ownerRequest) take(result);
     } catch (e) {
-      error = msg(e);
+      if (request === ownerRequest) error = msg(e);
     }
   }
 
@@ -102,15 +114,38 @@
     }
   }
 
-  async function act(p: Promise<SecretaryOwnerView>, ok?: string): Promise<void> {
+  async function act(p: Promise<SecretaryOwnerView>, ok?: string, profileSaved = false): Promise<void> {
+    const request = ownerRequest;
     error = null;
     notice = null;
     try {
-      take(await p);
+      const result = await p;
+      if (request !== ownerRequest) return;
+      if (profileSaved) take(result);
+      else view = result;
       if (ok) notice = ok;
       await loadList();
     } catch (e) {
-      error = msg(e);
+      if (request === ownerRequest) error = msg(e);
+    }
+  }
+
+  async function updateTemplates(action: () => Promise<SecretaryTemplate[]>, ok: string): Promise<void> {
+    const request = ownerRequest;
+    templateBusy = true;
+    error = null;
+    notice = null;
+    try {
+      const templates = await action();
+      if (request !== ownerRequest || !view) return;
+      view.prompt_templates = templates;
+      templateName = "";
+      templateToDelete = null;
+      notice = ok;
+    } catch (e) {
+      if (request === ownerRequest) error = msg(e);
+    } finally {
+      if (request === ownerRequest) templateBusy = false;
     }
   }
 
@@ -225,12 +260,65 @@
             <label class="label" for="sec-prompt">Промпт секретаря</label>
             <textarea id="sec-prompt" class="mono" rows="5" bind:value={form.system_prompt} placeholder="Пусто: общий промпт бота. Плейсхолдеры: {'{{owner_name}}'}, {'{{counterparty_name}}'}"></textarea>
           </div>
+          <details class="prompt-library">
+            <summary>Шаблоны и история промпта</summary>
+            <form class="actions" onsubmit={(e) => {
+              e.preventDefault();
+              const profile = form;
+              if (profile) void updateTemplates(
+                () => api.saveSecretaryTemplate(profile.owner_telegram_id, templateName, profile.system_prompt),
+                "Шаблон сохранён.",
+              );
+            }}>
+              <input aria-label="Название шаблона" placeholder="Название шаблона" bind:value={templateName} disabled={templateBusy} />
+              <button type="submit" class="btn small" disabled={templateBusy || !templateName.trim() || !form.system_prompt.trim()}>
+                {view.prompt_templates.some((t) => t.name === templateName.trim()) ? "Обновить шаблон" : "Сохранить как шаблон"}
+              </button>
+            </form>
+            {#if view.prompt_templates.length}
+              <ul class="prompt-list">
+                {#each view.prompt_templates as template (template.id)}
+                  <li>
+                    <button type="button" class="btn small" onclick={() => { if (form) form.system_prompt = template.text; }}>Загрузить «{template.name}»</button>
+                    {#if templateToDelete === template.id}
+                      <button type="button" class="btn small danger" disabled={templateBusy} onclick={() => {
+                        const owner = form?.owner_telegram_id;
+                        if (owner) void updateTemplates(() => api.deleteSecretaryTemplate(owner, template.id), "Шаблон удалён.");
+                      }}>Да, удалить</button>
+                      <button type="button" class="btn small" onclick={() => (templateToDelete = null)}>Отмена</button>
+                    {:else}
+                      <button type="button" class="btn small ghost-danger" onclick={() => (templateToDelete = template.id)} aria-label={`Удалить шаблон «${template.name}»`}>Удалить</button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            <h3>Прошлые версии</h3>
+            {#if view.prompt_history.length}
+              <ul class="prompt-list">
+                {#each view.prompt_history as version (version.id)}
+                  <li>
+                    <span class="prompt-sample" use:fadeOverflow>{version.text}</span>
+                    <span class="meta">{ago(version.updated_at)}</span>
+                    <button type="button" class="btn small" onclick={() => { if (form) form.system_prompt = version.text; }}>Загрузить</button>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="meta">Сохранённые версии появятся после изменения промпта.</p>
+            {/if}
+          </details>
           {#if error}<p class="problem" role="alert">{error}</p>{/if}
           {#if notice}<p class="ok" role="status">{notice}</p>{/if}
           <div class="actions">
-            <button type="button" class="btn primary" disabled={!dirty} onclick={() => form && act(api.saveSecretary(form), "Сохранено.")}>Сохранить</button>
-            <button type="button" class="btn" disabled={!dirty} onclick={() => view && (form = { ...view.profile })}>Отменить правки</button>
+            <button type="button" class="btn primary" disabled={!dirty} onclick={() => form && act(api.saveSecretary(form), "Сохранено.", true)}>Сохранить</button>
+            <button type="button" class="btn" disabled={!dirty} onclick={() => view && take(view)}>Отменить правки</button>
           </div>
+
+          {#key form.owner_telegram_id}
+            <SecretaryChat owner={form.owner_telegram_id} chats={view.chats} modes={MODES} behaviors={OWNER}
+              onhistorycleared={() => form && act(api.secretary(form.owner_telegram_id))} />
+          {/key}
 
           {#if view.pending.length > 0}
             <div class="block">
@@ -306,6 +394,14 @@
   .small { font-size: 13px; }
   .problem { color: var(--error); }
   .ok { color: var(--ok); }
+  .prompt-library { border-top: 1px solid var(--border); padding-top: 10px; min-width: 0; }
+  .prompt-library summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+  .prompt-library[open] > :not(summary) { margin-top: 10px; }
+  .prompt-library form input { flex: 1 1 180px; min-width: 0; }
+  .prompt-list { display: grid; gap: 6px; list-style: none; padding: 0; margin-bottom: 0; }
+  .prompt-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .prompt-list .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .prompt-sample { flex: 1 1 180px; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 13px; }
 
   section { display: grid; gap: 12px; align-content: start; min-width: 0; }
 

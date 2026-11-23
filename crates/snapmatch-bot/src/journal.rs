@@ -125,6 +125,7 @@ pub type LogFlush = tracing_appender::non_blocking::WorkerGuard;
 pub fn init_logging(
     logs_dir: &std::path::Path,
 ) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    use tracing_subscriber::filter::LevelFilter;
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
     let file = std::fs::create_dir_all(logs_dir).ok().and_then(|()| {
@@ -150,6 +151,7 @@ pub fn init_logging(
                 .with(stderr)
                 .with(file_layer)
                 .with(JournalLayer)
+                .with(LevelFilter::INFO)
                 .init();
             Some(guard)
         }
@@ -157,6 +159,7 @@ pub fn init_logging(
             tracing_subscriber::registry()
                 .with(stderr)
                 .with(JournalLayer)
+                .with(LevelFilter::INFO)
                 .init();
             tracing::warn!(dir = %logs_dir.display(), "папка логов недоступна, пишу только в консоль");
             None

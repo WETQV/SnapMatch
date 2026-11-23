@@ -665,6 +665,52 @@ async fn groups_ban_with_confirm_and_reset_keeps_chatter() {
 }
 
 #[tokio::test]
+async fn group_menu_history_respects_administrator_permissions() {
+    for (status, expected_count) in [("member", 3), ("administrator", 1)] {
+        let mut confirm = callback("confirm", 40, "menu:history:clear_confirm", 500);
+        confirm["message"]["chat"] = json!({"id": -100, "type": "supergroup"});
+        let w = world(json!([])).await;
+        seed_group(&w, -100, "Котики");
+        Mock::given(path_regex("getChatMember$"))
+            .respond_with(ok(json!({"status": status, "user": confirm["from"]})))
+            .mount(&w.tg)
+            .await;
+        let rt = Runtime::start_with(w.data.clone(), Some(&w.tg.uri()))
+            .await
+            .unwrap();
+        let mut clear = confirm.clone();
+        clear["id"] = json!("clear");
+        clear["data"] = json!("menu:history:clear");
+        for press in [confirm, clear] {
+            snapmatch_bot::menu::on_callback(&rt, serde_json::from_value(press).unwrap())
+                .await
+                .unwrap();
+        }
+        let replies = calls(&w.tg, "/answerCallbackQuery").await;
+        assert_eq!(replies.len(), 2);
+        assert!(replies.iter().all(|reply| {
+            reply["show_alert"].as_bool().unwrap_or(false) == (status == "member")
+        }));
+        let stored = rt
+            .db
+            .run(|c| {
+                messages::active(
+                    c,
+                    &HistoryFilter {
+                        chat_id: Some(-100),
+                        ..Default::default()
+                    },
+                    10,
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(stored.len(), expected_count);
+        assert!(stored.iter().any(|m| m.content == "болтовня"));
+    }
+}
+
+#[tokio::test]
 async fn old_group_menu_button_opens_current_group() {
     let cb = json!({"id": "c1", "from": {"id": 7, "first_name": "Ветка"}, "data": "menu:group:open",
         "message": {"message_id": 500, "date": now(), "chat": {"id": -100, "type": "supergroup", "title": "Котики"}}});

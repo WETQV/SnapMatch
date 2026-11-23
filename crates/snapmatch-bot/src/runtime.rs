@@ -1301,7 +1301,10 @@ impl Runtime {
             }
             "/clear_history" => {
                 let group = m.chat.kind.is_group();
-                if group && !admin && !self.is_chat_admin(m.chat.id, from.id).await {
+                if !self
+                    .can_clear_history(m.chat.id, group, from.id, admin)
+                    .await
+                {
                     self.ephemeral(
                         &m,
                         "⛔ Очищать общую историю могут только администраторы группы.",
@@ -1360,7 +1363,16 @@ impl Runtime {
         Ok(())
     }
 
-    async fn is_chat_admin(&self, chat_id: i64, user_id: i64) -> bool {
+    pub(crate) async fn can_clear_history(
+        &self,
+        chat_id: i64,
+        group: bool,
+        user_id: i64,
+        bot_admin: bool,
+    ) -> bool {
+        if !group || bot_admin {
+            return true;
+        }
         self.bot
             .get_chat_member(chat_id, user_id)
             .await

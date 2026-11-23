@@ -14,7 +14,7 @@ on:
         default: true
   push:
     tags:
-      - "v*"
+      - "v1.*"
 
 permissions:
   contents: write

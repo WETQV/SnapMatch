@@ -170,6 +170,15 @@ export interface VoicePatch {
 
 export interface McpEnvVar { name: string; value: string; secret: boolean; set: boolean }
 export interface McpTool { name: string; description: string; confirm: boolean }
+export interface McpCatalogItem {
+  name: string;
+  title?: string | null;
+  description?: string | null;
+  uri?: string;
+  uri_template?: string;
+  mime_type?: string | null;
+  arguments?: { name: string; description?: string | null; required?: boolean | null }[];
+}
 export interface McpServer {
   index: number;
   name: string;
@@ -184,6 +193,9 @@ export interface McpServer {
   access: { admin: boolean; private: boolean; group: boolean; secretary: boolean };
   description: string;
   tools: McpTool[];
+  resources: McpCatalogItem[];
+  resource_templates: McpCatalogItem[];
+  prompts: McpCatalogItem[];
   connected: boolean;
   status: { server: string; status: string; details: string; tools: number; updated_at: string | null } | null;
 }
@@ -230,6 +242,32 @@ export interface SecretaryOwnerView {
   sessions: { id: number; chat_id: number; counterparty_id: number | null; created_at: number; updated_at: number; expires_at: number | null }[];
   pending: { id: number; chat_id: number; text: string; status: string }[];
   events: { owner: number | null; chat_id: number | null; status: string; details: string; created_at: string | null }[];
+  chats: number[];
+  prompt_history: { id: number; text: string; updated_at: string | null }[];
+  prompt_templates: SecretaryTemplate[];
+}
+
+export interface SecretaryTemplate { id: number; name: string; text: string }
+
+export interface SecretaryChatOverride {
+  response_mode: string | null;
+  system_prompt: string | null;
+  history_enabled: boolean | null;
+  delay_seconds: number | null;
+  burst_window_seconds: number | null;
+  max_batch_messages: number | null;
+  session_ttl_seconds: number | null;
+  close_after_reply: boolean | null;
+  owner_message_behavior: string | null;
+  turn_based_replies: boolean | null;
+  allowed_mcp: string | null;
+  media_stt_enabled: boolean | null;
+  media_images_enabled: boolean | null;
+}
+
+export interface SecretaryChat {
+  settings: SecretaryChatOverride | null;
+  message_count: number;
 }
 
 export interface JournalView {
@@ -309,6 +347,11 @@ export const api = {
   secretary: (owner: number) => call<SecretaryOwnerView>("secretary", { owner }),
   addSecretary: (owner: number) => call<{ owners: SecretaryProfile[]; running: boolean }>("add_secretary", { owner }),
   saveSecretary: (profile: SecretaryProfile) => call<SecretaryOwnerView>("save_secretary", { profile }),
+  saveSecretaryTemplate: (owner: number, name: string, text: string) => call<SecretaryTemplate[]>("save_secretary_template", { owner, name, text }),
+  deleteSecretaryTemplate: (owner: number, id: number) => call<SecretaryTemplate[]>("delete_secretary_template", { owner, id }),
+  secretaryChat: (owner: number, chat: number) => call<SecretaryChat>("secretary_chat", { owner, chat }),
+  setSecretaryChat: (owner: number, chat: number, settings: SecretaryChatOverride | null) => call<SecretaryChat>("set_secretary_chat", { owner, chat, settings }),
+  clearSecretaryChat: (owner: number, chat: number) => call<SecretaryChat>("clear_secretary_chat", { owner, chat }),
   deleteSecretary: (owner: number) => call<{ owners: SecretaryProfile[]; running: boolean }>("delete_secretary", { owner }),
   closeSecretarySessions: (owner: number) => call<SecretaryOwnerView>("close_secretary_sessions", { owner }),
   clearSecretaryHistory: (owner: number) => call<SecretaryOwnerView>("clear_secretary_history", { owner }),

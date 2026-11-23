@@ -15,7 +15,7 @@ use rmcp::service::RunningService;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt as _};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use snapmatch_core::settings::Settings;
 use snapmatch_core::store::mcp::{Actor, summarize_arguments};
 use snapmatch_llm::engine::{BoxFuture, RequestContext, ToolCall, ToolHost, ToolOutput};
@@ -89,6 +89,14 @@ pub struct Discovery {
     pub tools: Vec<ToolInfo>,
     pub server_name: Option<String>,
     pub server_version: Option<String>,
+}
+
+/// Метаданные для просмотра, в формате `mcp.servers` из Python-версии.
+#[derive(Debug, Default)]
+pub struct Catalog {
+    pub resources: Vec<Value>,
+    pub resource_templates: Vec<Value>,
+    pub prompts: Vec<Value>,
 }
 
 struct Conn {
@@ -446,16 +454,23 @@ impl McpHost {
     pub async fn discover(&self, name: &str) -> Result<Discovery, McpError> {
         let result = async {
             let conn = self.conn(name).await?;
-            let tools = tokio::time::timeout(CONNECT_TIMEOUT, conn.service.list_all_tools())
-                .await
-                .map_err(|_| err("сервер не прислал список инструментов вовремя"))?
-                .map_err(|e| {
-                    with_stderr(
-                        err(format!("ошибка списка инструментов: {e}")),
-                        &conn.stderr_tail(),
-                    )
-                })?;
             let info = conn.service.peer_info();
+            let tools = if info
+                .as_ref()
+                .is_some_and(|i| i.capabilities.tools.is_none())
+            {
+                Vec::new()
+            } else {
+                tokio::time::timeout(CONNECT_TIMEOUT, conn.service.list_all_tools())
+                    .await
+                    .map_err(|_| err("сервер не прислал список инструментов вовремя"))?
+                    .map_err(|e| {
+                        with_stderr(
+                            err(format!("ошибка списка инструментов: {e}")),
+                            &conn.stderr_tail(),
+                        )
+                    })?
+            };
             Ok::<_, McpError>(Discovery {
                 tools: tools.iter().map(tool_info).collect(),
                 server_name: info
@@ -477,6 +492,71 @@ impl McpHost {
             Err(e) => self.status(name, "failed", e.0.clone(), 0),
         }
         result
+    }
+
+    /// Получить только списки. Содержимое ресурсов и промптов не запрашивается.
+    pub async fn discover_catalog(&self, name: &str) -> Result<Catalog, McpError> {
+        let conn = self.conn(name).await?;
+        let Some(info) = conn.service.peer_info() else {
+            return Ok(Catalog::default());
+        };
+        let catalog = async {
+            let resources = async {
+                if info.capabilities.resources.is_some() {
+                    conn.service.list_all_resources().await
+                } else {
+                    Ok(Vec::new())
+                }
+            };
+            let templates = async {
+                if info.capabilities.resources.is_some() {
+                    conn.service.list_all_resource_templates().await
+                } else {
+                    Ok(Vec::new())
+                }
+            };
+            let prompts = async {
+                if info.capabilities.prompts.is_some() {
+                    conn.service.list_all_prompts().await
+                } else {
+                    Ok(Vec::new())
+                }
+            };
+            tokio::try_join!(resources, templates, prompts)
+        };
+        let (resources, templates, prompts) = tokio::time::timeout(CONNECT_TIMEOUT, catalog)
+            .await
+            .map_err(|_| err("сервер не прислал каталог MCP вовремя"))?
+            .map_err(|e| err(format!("ошибка каталога MCP: {e}")))?;
+        Ok(Catalog {
+            resources: resources
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "name": r.name, "title": r.title, "uri": r.uri,
+                        "description": r.description, "mime_type": r.mime_type,
+                    })
+                })
+                .collect(),
+            resource_templates: templates
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "name": r.name, "title": r.title, "uri_template": r.uri_template,
+                        "description": r.description, "mime_type": r.mime_type,
+                    })
+                })
+                .collect(),
+            prompts: prompts
+                .into_iter()
+                .map(|p| {
+                    json!({
+                        "name": p.name, "title": p.title, "description": p.description,
+                        "arguments": p.arguments.unwrap_or_default(),
+                    })
+                })
+                .collect(),
+        })
     }
 
     /// Закрыть подключение (процесс stdio-сервера завершается вместе с потомками).

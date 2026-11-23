@@ -323,6 +323,32 @@
               </ul>
             </div>
           {/if}
+          {#if current}
+            {#each [
+              { label: "Ресурсы", items: current.resources },
+              { label: "Шаблоны ресурсов", items: current.resource_templates },
+              { label: "Промпты", items: current.prompts },
+            ] as section (section.label)}
+              {#if section.items.length}
+                <details class="catalog">
+                  <summary>{section.label} <span class="meta mono">{section.items.length}</span></summary>
+                  <ul>
+                    {#each section.items as item}
+                      <li>
+                        <strong>{item.title || item.name}</strong>
+                        {#if item.uri || item.uri_template}<span class="mono meta">{item.uri || item.uri_template}</span>{/if}
+                        {#if item.description}<span class="meta">{item.description}</span>{/if}
+                        {#if item.mime_type}<span class="mono meta">{item.mime_type}</span>{/if}
+                        {#each item.arguments ?? [] as arg}
+                          <span class="meta"><span class="mono">{arg.name}</span>{arg.required ? " (обязательный)" : ""}{arg.description ? ` · ${arg.description}` : ""}</span>
+                        {/each}
+                      </li>
+                    {/each}
+                  </ul>
+                </details>
+              {/if}
+            {/each}
+          {/if}
         {/if}
       </section>
     </div>
@@ -375,6 +401,11 @@
   .ok { color: var(--ok); }
 
   .top { display: grid; gap: 8px; }
+  .catalog { border-top: 1px solid var(--border); padding-top: 10px; }
+  .catalog summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+  .catalog summary .meta { margin-inline-start: 6px; }
+  .catalog ul { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .catalog li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 
   section { display: grid; gap: 12px; align-content: start; min-width: 0; }
   .head-actions { display: flex; flex-wrap: wrap; gap: 8px; }

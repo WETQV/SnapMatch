@@ -8,6 +8,8 @@ use snapmatch_core::settings::Settings;
 use snapmatch_llm::engine::{RequestContext, ToolCall, ToolHost as _};
 use snapmatch_mcp::{Audit, AuditEvent, McpHost};
 
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
 #[derive(Default)]
 struct Log(Mutex<Vec<AuditEvent>>);
 
@@ -25,7 +27,7 @@ fn settings(tools: serde_json::Value) -> Settings {
     s.mcp.limits.max_tool_calls_per_request = 3;
     s.mcp.limits.max_tool_result_chars = 30;
     s.mcp.servers = vec![
-        json!({"name": "echo", "enabled": true, "command": "python3", "args": [script], "tools": tools}),
+        json!({"name": "echo", "enabled": true, "command": PYTHON, "args": [script], "tools": tools}),
     ];
     s
 }
@@ -39,7 +41,7 @@ fn call(id: &str, name: &str, args: serde_json::Value) -> ToolCall {
 }
 
 fn have_python() -> bool {
-    std::process::Command::new("python3")
+    std::process::Command::new(PYTHON)
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())
@@ -69,6 +71,14 @@ async fn discover_call_and_audit() {
         "destructiveHint от сервера"
     );
     assert!(host.is_connected("echo").await);
+    let catalog = host.discover_catalog("echo").await.unwrap();
+    assert_eq!(catalog.resources[0]["mime_type"], "text/plain");
+    assert_eq!(catalog.resources[0]["uri"], "test://readme");
+    assert_eq!(
+        catalog.resource_templates[0]["uri_template"],
+        "test://entries/{id}"
+    );
+    assert_eq!(catalog.prompts[0]["arguments"][0]["required"], true);
 
     // Инструменты попадают в настройки, как в 1.0.x.
     let mut s = s;

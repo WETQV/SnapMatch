@@ -1,5 +1,31 @@
 # Сборка и релиз
 
+## SnapMatch 2.0 (Rust)
+
+Для сборки установите Rust через `rustup` и Node.js 22 с npm. Версия Rust закреплена в `rust-toolchain.toml`.
+Собирайте пакет на той ОС, для которой он предназначен.
+
+- Ubuntu 24.04 или совместимый дистрибутив: `build-essential`, `pkg-config`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev` и `dpkg-dev`.
+- Windows x64: инструменты сборки Visual Studio с компонентом Desktop development with C++ и Microsoft Edge WebView2.
+
+Из корня репозитория установите зависимости интерфейса и соберите установщик.
+
+```sh
+npm --prefix ui ci
+npm --prefix ui run package:desktop
+```
+
+На Linux пакет `.deb` появится в `target/release/bundle/deb`, на Windows установщик `.exe` появится в `target/release/bundle/nsis`.
+Пакет включает `snapmatch-calc-mcp`, который можно добавить в разделе MCP кнопкой «Пример: калькулятор».
+Сборку для локальной отладки можно сделать через `npm --prefix ui run package:desktop -- --debug`. Файлы появятся в `target/debug/bundle`.
+
+Workflow **SnapMatch Rust desktop** запускает проверки на Linux и Windows. Ручной запуск сохраняет установщики в артефактах GitHub Actions. Тег `v2.*` должен совпадать с версией из `crates/snapmatch-app/tauri.conf.json`. После сборки обоих установщиков workflow прикрепляет их к релизу этого тега и создаёт черновик, если релиза ещё нет.
+
+Данные хранятся в каталоге SnapMatch. Для проверки конфигурации из старой версии укажите через `SNAPMATCH_DATA_DIR` отдельную папку с копиями `config.json`, `.encryption_key` и `database.db`.
+Подробнее о форматах и путях в [заметках о совместимости](rust/COMPAT.md).
+
+## SnapMatch 1.0.x (Python)
+
 ## Windows
 
 Требования:

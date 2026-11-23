@@ -281,6 +281,78 @@ pub fn delete_profile(c: &Connection, owner: i64) -> rusqlite::Result<usize> {
     )
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PromptVersion {
+    pub id: i64,
+    pub text: String,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PromptTemplate {
+    pub id: i64,
+    pub name: String,
+    pub text: String,
+}
+
+pub fn prompt_history(c: &Connection, owner: i64) -> rusqlite::Result<Vec<PromptVersion>> {
+    c.prepare("SELECT id, text, created_at FROM secretary_prompt_history WHERE owner_telegram_id = ?1 ORDER BY id DESC LIMIT 15")?
+        .query_map([owner], |r| Ok(PromptVersion { id: r.get(0)?, text: r.get(1)?, updated_at: r.get(2)? }))?
+        .collect()
+}
+
+/// Записывает прошлый промпт в той же транзакции, что и профиль.
+/// Вызывающий код передаёт транзакцию, открытую до чтения профиля.
+pub fn save_profile_with_prompt_history(
+    tx: &rusqlite::Transaction<'_>,
+    p: &Profile,
+) -> rusqlite::Result<()> {
+    let owner = p.owner_telegram_id;
+    if let Some(old) = profile(tx, owner)?
+        && old.system_prompt != p.system_prompt
+        && !old.system_prompt.trim().is_empty()
+    {
+        tx.execute(
+            "INSERT INTO secretary_prompt_history (owner_telegram_id, text) VALUES (?1, ?2)",
+            params![owner, old.system_prompt],
+        )?;
+        tx.execute(
+            "DELETE FROM secretary_prompt_history WHERE owner_telegram_id = ?1 AND id NOT IN (
+                SELECT id FROM secretary_prompt_history WHERE owner_telegram_id = ?1 ORDER BY id DESC LIMIT 15)",
+            [owner],
+        )?;
+    }
+    save_profile(tx, p)
+}
+
+pub fn prompt_templates(c: &Connection, owner: i64) -> rusqlite::Result<Vec<PromptTemplate>> {
+    c.prepare("SELECT id, name, text FROM secretary_prompt_templates WHERE owner_telegram_id = ?1 ORDER BY name COLLATE NOCASE, id")?
+        .query_map([owner], |r| Ok(PromptTemplate { id: r.get(0)?, name: r.get(1)?, text: r.get(2)? }))?
+        .collect()
+}
+
+pub fn save_prompt_template(
+    c: &Connection,
+    owner: i64,
+    name: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO secretary_prompt_templates (owner_telegram_id, name, text) VALUES (?1, ?2, ?3)
+         ON CONFLICT(owner_telegram_id, name) DO UPDATE SET text = excluded.text, updated_at = CURRENT_TIMESTAMP",
+        params![owner, name, text],
+    )?;
+    Ok(())
+}
+
+pub fn delete_prompt_template(c: &Connection, owner: i64, id: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "DELETE FROM secretary_prompt_templates WHERE owner_telegram_id = ?1 AND id = ?2",
+        params![owner, id],
+    )?;
+    Ok(())
+}
+
 // ── подключения Business ────────────────────────────────────────────────
 
 pub fn upsert_connection(
@@ -326,51 +398,109 @@ pub struct ChatRuntime {
     pub media_images_enabled: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ChatOverride {
+    pub response_mode: Option<String>,
+    pub system_prompt: Option<String>,
+    pub history_enabled: Option<bool>,
+    pub delay_seconds: Option<f64>,
+    pub burst_window_seconds: Option<f64>,
+    pub max_batch_messages: Option<i64>,
+    pub session_ttl_seconds: Option<i64>,
+    pub close_after_reply: Option<bool>,
+    pub owner_message_behavior: Option<String>,
+    pub turn_based_replies: Option<bool>,
+    pub allowed_mcp: Option<String>,
+    pub media_stt_enabled: Option<bool>,
+    pub media_images_enabled: Option<bool>,
+}
+
+pub fn chat_override(
+    c: &Connection,
+    owner: i64,
+    chat: i64,
+) -> rusqlite::Result<Option<ChatOverride>> {
+    c.query_row(
+        "SELECT response_mode, system_prompt, history_enabled, delay_seconds, burst_window_seconds,
+            max_batch_messages, session_ttl_seconds, close_after_reply, owner_message_behavior,
+            turn_based_replies, allowed_mcp, media_stt_enabled, media_images_enabled
+         FROM secretary_chat_settings WHERE owner_telegram_id = ?1 AND chat_id = ?2",
+        params![owner, chat],
+        |r| {
+            Ok(ChatOverride {
+                response_mode: r.get(0)?,
+                system_prompt: r.get(1)?,
+                history_enabled: r.get(2)?,
+                delay_seconds: r.get(3)?,
+                burst_window_seconds: r.get(4)?,
+                max_batch_messages: r.get(5)?,
+                session_ttl_seconds: r.get(6)?,
+                close_after_reply: r.get(7)?,
+                owner_message_behavior: r.get(8)?,
+                turn_based_replies: r.get(9)?,
+                allowed_mcp: r.get(10)?,
+                media_stt_enabled: r.get(11)?,
+                media_images_enabled: r.get(12)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn save_chat_override(
+    c: &Connection,
+    owner: i64,
+    chat: i64,
+    o: &ChatOverride,
+) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO secretary_chat_settings (
+            owner_telegram_id, chat_id, response_mode, system_prompt, history_enabled, delay_seconds,
+            burst_window_seconds, max_batch_messages, session_ttl_seconds, close_after_reply,
+            owner_message_behavior, turn_based_replies, allowed_mcp, media_stt_enabled, media_images_enabled
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+         ON CONFLICT (owner_telegram_id, chat_id) DO UPDATE SET
+            response_mode = excluded.response_mode, system_prompt = excluded.system_prompt,
+            history_enabled = excluded.history_enabled, delay_seconds = excluded.delay_seconds,
+            burst_window_seconds = excluded.burst_window_seconds, max_batch_messages = excluded.max_batch_messages,
+            session_ttl_seconds = excluded.session_ttl_seconds, close_after_reply = excluded.close_after_reply,
+            owner_message_behavior = excluded.owner_message_behavior, turn_based_replies = excluded.turn_based_replies,
+            allowed_mcp = excluded.allowed_mcp, media_stt_enabled = excluded.media_stt_enabled,
+            media_images_enabled = excluded.media_images_enabled, updated_at = CURRENT_TIMESTAMP",
+        params![owner, chat, o.response_mode, o.system_prompt, o.history_enabled, o.delay_seconds,
+            o.burst_window_seconds, o.max_batch_messages, o.session_ttl_seconds, o.close_after_reply,
+            o.owner_message_behavior, o.turn_based_replies, o.allowed_mcp, o.media_stt_enabled, o.media_images_enabled],
+    )?;
+    Ok(())
+}
+
+pub fn reset_chat_override(c: &Connection, owner: i64, chat: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "DELETE FROM secretary_chat_settings WHERE owner_telegram_id = ?1 AND chat_id = ?2",
+        params![owner, chat],
+    )?;
+    Ok(())
+}
+
+/// Недавние разговоры и чаты, для которых уже сохранены настройки.
+pub fn recent_chats(c: &Connection, owner: i64) -> rusqlite::Result<Vec<i64>> {
+    c.prepare(
+        "SELECT chat FROM (
+             SELECT COALESCE(NULLIF(secretary_source_chat_id, 0), chat_id) AS chat, timestamp AS seen
+                 FROM messages WHERE source_mode = 'secretary' AND secretary_owner_telegram_id = ?1
+             UNION ALL
+             SELECT chat_id, updated_at FROM secretary_chat_settings WHERE owner_telegram_id = ?1
+             UNION ALL
+             SELECT chat_id, datetime(updated_at, 'unixepoch') FROM secretary_sessions WHERE owner_telegram_id = ?1
+         ) WHERE chat IS NOT NULL AND chat <> 0 GROUP BY chat ORDER BY MAX(seen) DESC, chat LIMIT 50",
+    )?.query_map([owner], |r| r.get(0))?.collect()
+}
+
 pub fn resolve(c: &Connection, p: &Profile, chat_id: i64) -> rusqlite::Result<ChatRuntime> {
-    #[derive(Default)]
-    struct Over {
-        mode: Option<String>,
-        prompt: Option<String>,
-        history: Option<i64>,
-        delay: Option<f64>,
-        burst: Option<f64>,
-        batch: Option<i64>,
-        ttl: Option<i64>,
-        close: Option<i64>,
-        owner: Option<String>,
-        turn: Option<i64>,
-        mcp: Option<String>,
-        stt: Option<i64>,
-        images: Option<i64>,
-    }
-    let o = c
-        .query_row(
-            "SELECT response_mode, system_prompt, history_enabled, delay_seconds, burst_window_seconds, max_batch_messages,
-                session_ttl_seconds, close_after_reply, owner_message_behavior, turn_based_replies, allowed_mcp,
-                media_stt_enabled, media_images_enabled
-             FROM secretary_chat_settings WHERE owner_telegram_id = ?1 AND chat_id = ?2",
-            params![p.owner_telegram_id, chat_id],
-            |r| {
-                Ok(Over {
-                    mode: r.get(0)?,
-                    prompt: r.get(1)?,
-                    history: r.get(2)?,
-                    delay: r.get(3)?,
-                    burst: r.get(4)?,
-                    batch: r.get(5)?,
-                    ttl: r.get(6)?,
-                    close: r.get(7)?,
-                    owner: r.get(8)?,
-                    turn: r.get(9)?,
-                    mcp: r.get(10)?,
-                    stt: r.get(11)?,
-                    images: r.get(12)?,
-                })
-            },
-        )
-        .optional()?
-        .unwrap_or_default();
-    let ttl = o.ttl.unwrap_or(p.default_session_ttl_seconds);
+    let o = chat_override(c, p.owner_telegram_id, chat_id)?.unwrap_or_default();
+    let ttl = o
+        .session_ttl_seconds
+        .unwrap_or(p.default_session_ttl_seconds);
     let ttl = if ttl < 0 {
         3600
     } else if ttl > 0 && ttl < 60 {
@@ -378,39 +508,43 @@ pub fn resolve(c: &Connection, p: &Profile, chat_id: i64) -> rusqlite::Result<Ch
     } else {
         ttl
     };
-    let flag = |v: Option<i64>, d: bool| v.map_or(d, |x| x != 0);
     Ok(ChatRuntime {
         mode: Mode::parse(
-            o.mode
+            o.response_mode
                 .as_deref()
                 .filter(|m| !m.is_empty())
                 .unwrap_or(&p.response_mode),
         ),
-        system_prompt: o.prompt.unwrap_or_else(|| p.system_prompt.clone()),
-        save_history: flag(o.history, p.save_history),
-        delay_seconds: o.delay.unwrap_or(p.default_delay_seconds).max(0.0),
-        burst_window_seconds: o.burst.unwrap_or(p.burst_window_seconds).max(0.0),
-        max_batch_messages: usize::try_from(o.batch.unwrap_or(p.max_batch_messages).max(1))
-            .unwrap_or(1),
+        system_prompt: o.system_prompt.unwrap_or_else(|| p.system_prompt.clone()),
+        save_history: o.history_enabled.unwrap_or(p.save_history),
+        delay_seconds: o.delay_seconds.unwrap_or(p.default_delay_seconds).max(0.0),
+        burst_window_seconds: o
+            .burst_window_seconds
+            .unwrap_or(p.burst_window_seconds)
+            .max(0.0),
+        max_batch_messages: usize::try_from(
+            o.max_batch_messages.unwrap_or(p.max_batch_messages).max(1),
+        )
+        .unwrap_or(1),
         session_ttl_seconds: ttl,
-        close_after_reply: flag(o.close, p.close_after_reply),
+        close_after_reply: o.close_after_reply.unwrap_or(p.close_after_reply),
         owner_behavior: OwnerBehavior::parse(
-            o.owner
+            o.owner_message_behavior
                 .as_deref()
                 .filter(|m| !m.is_empty())
                 .unwrap_or(&p.owner_message_behavior),
         ),
-        turn_based_replies: flag(o.turn, p.turn_based_replies),
+        turn_based_replies: o.turn_based_replies.unwrap_or(p.turn_based_replies),
         allowed_mcp: o
-            .mcp
+            .allowed_mcp
             .unwrap_or_default()
             .split([',', ';', '\n'])
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect(),
-        media_stt_enabled: flag(o.stt, p.media_stt_enabled),
-        media_images_enabled: flag(o.images, p.media_images_enabled),
+        media_stt_enabled: o.media_stt_enabled.unwrap_or(p.media_stt_enabled),
+        media_images_enabled: o.media_images_enabled.unwrap_or(p.media_images_enabled),
     })
 }
 
@@ -731,6 +865,15 @@ pub fn delete_context(c: &Connection, owner: i64, chat_id: Option<i64>) -> rusql
     )
 }
 
+pub fn context_count(c: &Connection, owner: i64, chat_id: i64) -> rusqlite::Result<i64> {
+    c.query_row(
+        "SELECT COUNT(*) FROM messages WHERE source_mode = 'secretary' AND secretary_owner_telegram_id = ?1
+            AND (secretary_source_chat_id = ?2 OR chat_id = ?2)",
+        params![owner, chat_id],
+        |r| r.get(0),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -791,6 +934,40 @@ mod tests {
             (Mode::Confirm, false, 0)
         );
         assert_eq!(r.allowed_mcp, ["web", "calc"]);
+        let mut overrides = chat_override(&c, 7, 100).unwrap().unwrap();
+        overrides.media_stt_enabled = Some(true);
+        overrides.delay_seconds = Some(0.5);
+        save_chat_override(&c, 7, 100, &overrides).unwrap();
+        assert_eq!(chat_override(&c, 7, 100).unwrap(), Some(overrides));
+        let r = resolve(&c, &p, 100).unwrap();
+        assert!(r.media_stt_enabled);
+        assert_eq!(r.delay_seconds, 0.5);
+        assert_eq!(recent_chats(&c, 7).unwrap(), [100]);
+        reset_chat_override(&c, 7, 100).unwrap();
+        assert_eq!(resolve(&c, &p, 100).unwrap().mode, Mode::Auto);
+    }
+
+    #[test]
+    fn secretary_prompt_history_and_templates_use_existing_tables() {
+        let mut c = test_db();
+        let mut profile = Profile::new(7);
+        profile.system_prompt = "Предыдущая версия".into();
+        save_profile(&c, &profile).unwrap();
+        profile.system_prompt = "Текущая версия".into();
+        let tx = c.transaction().unwrap();
+        save_profile_with_prompt_history(&tx, &profile).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(prompt_history(&c, 7).unwrap()[0].text, "Предыдущая версия");
+        assert_eq!(prompt_history(&c, 8).unwrap().len(), 0);
+        save_prompt_template(&c, 7, "Первый", "Старый").unwrap();
+        save_prompt_template(&c, 7, "Первый", "Новый").unwrap();
+        let templates = prompt_templates(&c, 7).unwrap();
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].text, "Новый");
+        delete_prompt_template(&c, 8, templates[0].id).unwrap();
+        assert_eq!(prompt_templates(&c, 7).unwrap().len(), 1);
+        delete_prompt_template(&c, 7, templates[0].id).unwrap();
+        assert!(prompt_templates(&c, 7).unwrap().is_empty());
     }
 
     #[test]

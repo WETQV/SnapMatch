@@ -20,9 +20,15 @@ for line in sys.stdin:
     if id_ is None:
         continue
     if method == "initialize":
-        reply(id_, {"protocolVersion": msg["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "echo-test", "version": "0.1"}})
+        reply(id_, {"protocolVersion": msg["params"]["protocolVersion"], "capabilities": {"tools": {}, "resources": {}, "prompts": {}}, "serverInfo": {"name": "echo-test", "version": "0.1"}})
     elif method == "tools/list":
         reply(id_, {"tools": TOOLS})
+    elif method == "resources/list":
+        reply(id_, {"resources": [{"name": "readme", "uri": "test://readme", "mimeType": "text/plain"}]})
+    elif method == "resources/templates/list":
+        reply(id_, {"resourceTemplates": [{"name": "entry", "uriTemplate": "test://entries/{id}"}]})
+    elif method == "prompts/list":
+        reply(id_, {"prompts": [{"name": "greeting", "arguments": [{"name": "name", "required": True}]}]})
     elif method == "tools/call":
         name, args = msg["params"]["name"], msg["params"].get("arguments") or {}
         if name == "echo":

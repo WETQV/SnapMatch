@@ -1095,6 +1095,21 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
             .await?;
         return Ok(());
     }
+    if section == "history"
+        && matches!(action, "clear_confirm" | "clear")
+        && !rt
+            .can_clear_history(chat_id, c.group, q.from.id, c.admin())
+            .await
+    {
+        rt.bot
+            .answer_callback_query(
+                &q.id,
+                Some("Очищать общую историю могут только администраторы группы."),
+                true,
+            )
+            .await?;
+        return Ok(());
+    }
 
     let edit = Some(message_id);
     let shown = match (section, action) {

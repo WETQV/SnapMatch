@@ -132,6 +132,9 @@ pub struct ServerView {
     access: AccessView,
     description: String,
     tools: Vec<ToolView>,
+    resources: Vec<Value>,
+    resource_templates: Vec<Value>,
+    prompts: Vec<Value>,
     connected: bool,
     status: Option<ServerStatus>,
 }
@@ -177,6 +180,12 @@ async fn view(app: &App, idle: &IdleHost) -> Result<McpView, String> {
             Some(h) if !cfg.name.is_empty() => h.is_connected(&cfg.name).await,
             _ => false,
         };
+        let catalog = |key: &str| {
+            raw.get(key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
         servers.push(ServerView {
             index,
             enabled: cfg.enabled,
@@ -206,6 +215,9 @@ async fn view(app: &App, idle: &IdleHost) -> Result<McpView, String> {
                 secretary: cfg.access.secretary,
             },
             description: cfg.description.clone(),
+            resources: catalog("resources"),
+            resource_templates: catalog("resource_templates"),
+            prompts: catalog("prompts"),
             tools: cfg
                 .tools
                 .iter()
@@ -499,12 +511,31 @@ pub async fn connect_server(
     let h = host(&app, &idle)?;
     h.stop(&name).await;
     let d = h.discover(&name).await.map_err(|e| e.to_string())?;
+    let catalog = h.discover_catalog(&name).await;
     let n = d.tools.len();
     edit_settings(&app, |s| {
         snapmatch_mcp::runtime::store_tools(&mut s.mcp.servers, &name, &d.tools);
+        if let Ok(catalog) = catalog.as_ref()
+            && let Some(entry) = s
+                .mcp
+                .servers
+                .iter_mut()
+                .filter_map(Value::as_object_mut)
+                .find(|m| m.get("name").and_then(Value::as_str).map(str::trim) == Some(&name))
+        {
+            entry.insert("resources".into(), Value::Array(catalog.resources.clone()));
+            entry.insert(
+                "resource_templates".into(),
+                Value::Array(catalog.resource_templates.clone()),
+            );
+            entry.insert("prompts".into(), Value::Array(catalog.prompts.clone()));
+        }
     })?;
     sync_bot(&app);
     tracing::info!(server = %name, tools = n, "MCP-сервер подключён из окна");
+    if let Err(e) = catalog {
+        tracing::warn!(server = %name, error = %e, "каталог MCP не обновился");
+    }
     view(&app, &idle).await
 }
 
