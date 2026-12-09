@@ -4,11 +4,11 @@ SnapMatch — настольное приложение для управлен�
 
 | Платформа | Файл | Что нужно |
 | --- | --- | --- |
-| Windows x64 | [Установщик `.exe`](https://github.com/WETQV/SnapMatch/releases/download/v2.0.0-alpha.0/SnapMatch_Setup_Rust_x64.exe) | Windows 10/11, Microsoft Edge WebView2. Если его нет, установщик скачает среду Microsoft. |
+| Windows x64 | [Установщик `.exe` · 10,7 МиБ](https://github.com/WETQV/SnapMatch/releases/download/v2.0.0-alpha.0/SnapMatch_Setup_Rust_x64.exe) | Windows 10 (1809+) или Windows 11 и Microsoft Edge WebView2. Если его нет, установщик скачает среду Microsoft. |
 | Linux x64 | [Пакет `.deb` · 8,6 МиБ](https://github.com/WETQV/SnapMatch/releases/download/v2.0.0-alpha.0/SnapMatch_2.0.0-alpha.0_amd64.deb) | Ubuntu 24.04 или совместимая система с glibc 2.39+. |
 | Android ARM64 | [Пакет `.apk` · 20,9 МиБ](https://github.com/WETQV/SnapMatch/releases/download/v2.0.0-alpha.0/SnapMatch_2.0.0-alpha.0_arm64.apk) | 64-битный ARM-телефон. Скачайте APK и откройте его на телефоне. |
 
-Windows-установщик не подписан сертификатом Windows: SmartScreen может показать предупреждение. Скачивайте файл только с этой страницы GitHub.
+Windows-установщик использует знакомый мастер Inno Setup: можно выбрать папку, создать ярлык и запустить SnapMatch после установки. SmartScreen может показать предупреждение, поскольку установщик не подписан сертификатом Windows. Скачивайте файл только с этой страницы GitHub.
 
 ![Главное окно SnapMatch: запуск бота, очередь, модели и последние ответы](../screenshots/rust/home.webp)
 *Главная: запуск бота, состояние очереди и последние ответы в одном окне.*
@@ -26,6 +26,8 @@ Windows-установщик не подписан сертификатом Wind
 *Модели можно проверять, настраивать и отключать из панели.*
 
 ## Переход с версии на Python
+
+![Русский мастер установки SnapMatch на Windows: приветствие и инструкция для перехода](../screenshots/rust/windows-setup.webp)
 
 1. **Остановите Telegram-бота в старом SnapMatch и закройте приложение.** Не запускайте обе версии одновременно с одним токеном Telegram.
 2. **Скопируйте папку данных целиком.** В обычной установке она находится в `%LOCALAPPDATA%\SnapMatch` на Windows или `$XDG_DATA_HOME/snapmatch` на Linux (по умолчанию `~/.local/share/snapmatch`). Если вы задавали `SNAPMATCH_DATA_DIR`, копируйте папку по этому пути. В копии должны быть `config.json`, `.encryption_key` и `database.db`; если база хранится по отдельному пути, скопируйте её тоже. `.encryption_key` нужен, чтобы прочитать зашифрованные токены и ключи API. Храните резервную копию у себя и не публикуйте её.
