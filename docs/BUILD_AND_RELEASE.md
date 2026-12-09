@@ -6,7 +6,7 @@
 Собирайте пакет на той ОС, для которой он предназначен.
 
 - Ubuntu 24.04 или совместимый дистрибутив: `build-essential`, `pkg-config`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev` и `dpkg-dev`.
-- Windows x64: инструменты сборки Visual Studio с компонентом Desktop development with C++ и Microsoft Edge WebView2.
+- Windows x64: инструменты сборки Visual Studio с компонентом Desktop development with C++ и [Inno Setup 6.7.3 или новее в линейке 6.x](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_3). Если компилятор стоит не в стандартной папке, укажите путь к `ISCC.exe` в переменной `ISCC`. Сборка скачивает официальный загрузчик WebView2 и включает его в установщик.
 
 Из корня репозитория установите зависимости интерфейса и соберите установщик.
 
@@ -15,7 +15,7 @@ npm --prefix ui ci
 npm --prefix ui run package:desktop
 ```
 
-На Linux пакет `.deb` появится в `target/release/bundle/deb`, на Windows установщик `.exe` появится в `target/release/bundle/nsis`.
+На Linux пакет `.deb` появится в `target/release/bundle/deb`, на Windows установщик `.exe` появится в `target/release/bundle/inno`.
 Пакет включает `snapmatch-calc-mcp`, который можно добавить в разделе MCP кнопкой «Пример: калькулятор».
 Сборку для локальной отладки можно сделать через `npm --prefix ui run package:desktop -- --debug`. Файлы появятся в `target/debug/bundle`.
 

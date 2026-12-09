@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const bundles = { linux: "deb", win32: "nsis" };
+const bundles = { linux: "deb", win32: "inno" };
 const bundle = bundles[process.platform];
 const flags = process.argv.slice(2);
 if (!bundle || flags.some((flag) => flag !== "--debug")) {
@@ -25,6 +25,27 @@ const metadata = JSON.parse(cargo(["metadata", "--locked", "--offline", "--no-de
 const build = ["build", "--locked", "-p", "snapmatch-calc-mcp"];
 if (!debug) build.push("--release");
 execFileSync("cargo", build, { cwd: root, stdio: "inherit" });
+
+if (bundle === "inno") {
+  const bin = join(metadata.target_directory, profile);
+  const installer = join(bin, "bundle", "inno");
+  const script = join(root, "packaging", "windows", "SnapMatch_Rust.iss");
+  const iscc = process.env.ISCC || join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Inno Setup 6", "ISCC.exe");
+  const version = JSON.parse(readFileSync(join(app, "tauri.conf.json"), "utf8")).version.split("-")[0];
+  execFileSync(process.execPath, [cli, "build", "--ci", "--no-bundle", ...flags, "--", "--locked"], { cwd: app, stdio: "inherit" });
+  const assets = mkdtempSync(join(bin, "inno-assets-"));
+  try {
+    const webview = join(assets, "MicrosoftEdgeWebview2Setup.exe");
+    const response = await fetch("https://go.microsoft.com/fwlink/p/?LinkId=2124703", { signal: AbortSignal.timeout(90_000) });
+    if (!response.ok) throw new Error(`WebView2 download failed: HTTP ${response.status}`);
+    writeFileSync(webview, Buffer.from(await response.arrayBuffer()));
+    mkdirSync(installer, { recursive: true });
+    execFileSync(iscc, [`/DBinaryDir=${bin}`, `/DWebViewBootstrapper=${webview}`, `/DAppVersionNumber=${version}`, `/O${installer}`, script], { stdio: "inherit" });
+  } finally {
+    rmSync(assets, { recursive: true, force: true });
+  }
+  process.exit(0);
+}
 
 const stage = mkdtempSync(join(app, ".package-"));
 try {
