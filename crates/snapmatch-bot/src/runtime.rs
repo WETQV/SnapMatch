@@ -478,52 +478,65 @@ impl Runtime {
 
     /// Главный цикл: long polling до `shutdown`.
     pub async fn run(self: Arc<Self>) -> anyhow::Result<()> {
-        if let Err(e) = self.bot.delete_webhook().await {
-            tracing::warn!(error = %e, "не удалось снять webhook перед polling");
+        tokio::select! {
+            biased;
+            () = self.shutdown.cancelled() => (),
+            result = self.bot.delete_webhook() => {
+                if let Err(e) = result {
+                    tracing::warn!(error = %e, "не удалось снять webhook перед polling");
+                }
+            }
         }
         let handler: Arc<dyn queue::Handler<Request>> = Arc::new(QueueHandler(Arc::clone(&self)));
         let scheduler = tokio::spawn(Arc::clone(&self.scheduler).run(handler));
         let mut offset = 0;
         let mut backoff = Duration::from_secs(1);
         tracing::info!("бот слушает Telegram");
-        loop {
+        let result = loop {
             let updates = tokio::select! {
-                () = self.shutdown.cancelled() => break,
+                biased;
+                () = self.shutdown.cancelled() => break Ok(()),
                 r = self.bot.get_updates(offset, 30) => r,
             };
-            match updates {
+            let retry = match updates {
                 Ok(list) => {
                     backoff = Duration::from_secs(1);
                     for u in list {
                         offset = offset.max(u.update_id + 1);
                         self.dispatch(u.kind);
                     }
+                    continue;
                 }
                 Err(TgError::Api { code: 409, .. }) => {
                     tracing::error!(
                         "этот токен уже опрашивает другой экземпляр бота (409 Conflict)"
                     );
-                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    Duration::from_secs(10)
                 }
                 Err(TgError::Api {
                     code: 401 | 404,
                     description,
                     ..
                 }) => {
-                    anyhow::bail!("Telegram отверг токен: {description}");
+                    break Err(anyhow::anyhow!("Telegram отверг токен: {description}"));
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, wait = backoff.as_secs(), "ошибка getUpdates, повтор");
-                    tokio::time::sleep(backoff).await;
+                    let retry = backoff;
                     backoff = (backoff * 2).min(Duration::from_secs(30));
+                    retry
                 }
+            };
+            tokio::select! {
+                () = self.shutdown.cancelled() => break Ok(()),
+                () = tokio::time::sleep(retry) => (),
             }
-        }
+        };
         scheduler.abort();
         self.mcp.stop_all().await;
         self.save_session();
         tracing::info!("бот остановлен");
-        Ok(())
+        result
     }
 
     /// Сообщения одного чата обрабатываются строго по порядку (иначе обращение к боту

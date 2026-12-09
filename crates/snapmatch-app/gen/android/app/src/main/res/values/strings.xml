@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">"SnapMatch"</string>
     <string name="main_activity_title">"SnapMatch"</string>
+    <string name="bot_notification_channel">Telegram-бот</string>
+    <string name="bot_notification_title">SnapMatch · Telegram-бот</string>
+    <string name="bot_notification_text">Фоновый режим включён</string>
+    <string name="bot_notification_stop">Остановить бота</string>
 </resources>

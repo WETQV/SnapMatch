@@ -25,6 +25,7 @@ use snapmatch_core::paths::DataDir;
 use snapmatch_core::settings::{Settings, SettingsStore};
 use snapmatch_core::store::messages::{self as msgs, Exchange};
 use tauri::{AppHandle, Emitter as _, Manager as _, State};
+use tokio_util::sync::CancellationToken;
 
 /// Состояние бота для окна.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -38,7 +39,7 @@ enum BotState {
 
 enum Bot {
     Stopped { error: Option<String> },
-    Starting,
+    Starting(CancellationToken),
     Running(Arc<Runtime>),
     Stopping,
 }
@@ -78,7 +79,11 @@ fn read_settings(dir: &DataDir) -> Option<Settings> {
 }
 
 fn status_of(app: &App) -> Status {
-    let settings = read_settings(&app.dir);
+    let running = match &*lock(app) {
+        Bot::Running(rt) => Some(rt.settings()),
+        _ => None,
+    };
+    let settings = running.or_else(|| read_settings(&app.dir).map(Arc::new));
     let models_total = settings.as_ref().map_or(0, |s| s.models.len());
     let models_active_cfg = settings
         .as_ref()
@@ -102,7 +107,7 @@ fn status_of(app: &App) -> Status {
     };
     match &*lock(app) {
         Bot::Stopped { error } => st.error.clone_from(error),
-        Bot::Starting => st.state = BotState::Starting,
+        Bot::Starting(..) => st.state = BotState::Starting,
         Bot::Stopping => st.state = BotState::Stopping,
         Bot::Running(rt) => {
             use std::sync::atomic::Ordering::Relaxed;
@@ -120,6 +125,10 @@ fn status_of(app: &App) -> Status {
 }
 
 fn emit_status(handle: &AppHandle) {
+    #[cfg(target_os = "android")]
+    if !android::window_visible() {
+        return;
+    }
     let app = handle.state::<App>();
     let _ = handle.emit("status", status_of(&app));
 }
@@ -144,72 +153,95 @@ fn status(app: State<'_, App>) -> Status {
 
 #[tauri::command]
 fn start_bot(handle: AppHandle, app: State<'_, App>) -> Result<(), String> {
+    let cancel = CancellationToken::new();
     {
         let mut bot = lock(&app);
         if !matches!(*bot, Bot::Stopped { .. }) {
             return Ok(());
         }
-        *bot = Bot::Starting;
+        *bot = Bot::Starting(cancel.clone());
     }
     emit_status(&handle);
     let dir = app.dir.clone();
     tauri::async_runtime::spawn(async move {
         let startup = handle.clone();
-        tracing::info!("запуск бота из окна");
+        let finish = handle.clone();
+        let work_cancel = cancel.clone();
+        // Публикуем результат и освобождаем Android-сервис даже при панике задачи бота.
+        #[cfg(target_os = "android")]
+        let mut background = android::Background::new(cancel.clone());
+        #[cfg(target_os = "android")]
+        let foreground = tokio::select! {
+            biased;
+            () = cancel.cancelled() => Ok(()),
+            result = background.start() => result,
+        };
         let result = tokio::spawn(async move {
-            tokio::time::timeout(Duration::from_secs(25), async move {
-                // Процессы MCP, запущенные окном, закрываются: подключения переходят к боту.
-                mcp::release_idle(&startup.state::<mcp::IdleHost>()).await;
-                Runtime::start(dir).await
-            })
-            .await
-            .map_err(|_| anyhow::anyhow!("Запуск занял слишком много времени. Проверь соединение с Telegram и попробуй снова."))?
+            #[cfg(target_os = "android")]
+            foreground?;
+            tracing::info!("запуск бота из окна");
+            let rt = tokio::select! {
+                biased;
+                () = work_cancel.cancelled() => return Ok(()),
+                result = tokio::time::timeout(Duration::from_secs(25), async move {
+                    mcp::release_idle(&startup.state::<mcp::IdleHost>()).await;
+                    Runtime::start(dir).await
+                }) => result.map_err(|_| anyhow::anyhow!("Запуск занял слишком много времени. Проверь соединение с Telegram и попробуй снова."))??,
+            };
+            {
+                let app = handle.state::<App>();
+                let mut bot = lock(&app);
+                if matches!(*bot, Bot::Starting(..)) && !work_cancel.is_cancelled() {
+                    *bot = Bot::Running(Arc::clone(&rt));
+                }
+            }
+            emit_status(&handle);
+            let run = Arc::clone(&rt).run();
+            tokio::pin!(run);
+            tokio::select! {
+                biased;
+                () = work_cancel.cancelled() => {
+                    *lock(&handle.state::<App>()) = Bot::Stopping;
+                    emit_status(&handle);
+                    rt.shutdown.cancel();
+                    run.await
+                }
+                result = &mut run => result,
+            }
         })
         .await
         .unwrap_or_else(|e| {
-            tracing::error!(panic = e.is_panic(), "аварийно завершилась задача запуска бота");
-            Err(anyhow::anyhow!("Не удалось завершить запуск бота. Подробности в журнале."))
+            tracing::error!(panic = e.is_panic(), "аварийно завершилась задача бота");
+            Err(anyhow::anyhow!("Задача бота завершилась аварийно. Подробности в журнале."))
         });
-        let app = handle.state::<App>();
-        match result {
-            Ok(rt) => {
-                *lock(&app) = Bot::Running(Arc::clone(&rt));
-                emit_status(&handle);
-                tracing::info!("бот запущен из окна");
-                let outcome = Arc::clone(&rt).run().await;
-                let error = outcome.err().map(|e| human_error(&e));
-                if let Some(e) = &error {
-                    tracing::error!(error = %e, "бот остановился с ошибкой");
-                }
-                *lock(&app) = Bot::Stopped { error };
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "бот не запустился");
-                *lock(&app) = Bot::Stopped {
-                    error: Some(human_error(&e)),
-                };
-            }
+        let app = finish.state::<App>();
+        let error = result.err().map(|e| human_error(&e));
+        if let Some(e) = &error {
+            tracing::error!(error = %e, "бот остановился с ошибкой");
         }
-        emit_status(&handle);
+        #[cfg(target_os = "android")]
+        drop(background);
+        *lock(&app) = Bot::Stopped { error };
+        emit_status(&finish);
     });
     Ok(())
 }
 
 #[tauri::command]
 fn stop_bot(handle: AppHandle, app: State<'_, App>) {
-    let rt = {
+    let cancel = {
         let mut bot = lock(&app);
         match std::mem::replace(&mut *bot, Bot::Stopping) {
-            Bot::Running(rt) => rt,
+            Bot::Starting(cancel) => cancel,
+            Bot::Running(rt) => rt.shutdown.clone(),
             other => {
                 *bot = other;
                 return;
             }
         }
     };
+    cancel.cancel();
     emit_status(&handle);
-    // Цикл бота сам переведёт состояние в «остановлен», когда завершится.
-    rt.shutdown.cancel();
 }
 
 #[tauri::command]
@@ -596,11 +628,17 @@ pub fn run() {
                 bot: Mutex::new(Bot::Stopped { error: None }),
             });
             let handle = app.handle().clone();
-            // Раз в секунду, только пока бот работает: счётчики и время работы живые.
+            #[cfg(target_os = "android")]
+            android::set_app(handle.clone());
+            // Секундные обновления нужны окну, а не боту.
             tauri::async_runtime::spawn(async move {
                 let mut last = None;
                 loop {
                     tokio::time::sleep(Duration::from_secs(1)).await;
+                    #[cfg(target_os = "android")]
+                    if android::wait_for_window().await {
+                        last = None;
+                    }
                     let st = status_of(&handle.state::<App>());
                     if st.state == BotState::Running || last.as_ref() != Some(&st) {
                         let _ = handle.emit("status", &st);
@@ -617,7 +655,9 @@ pub fn run() {
                     api.prevent_close();
                     desktop::quit(window.app_handle());
                 }
-                #[cfg(mobile)]
+                #[cfg(target_os = "android")]
+                let _ = (window, api);
+                #[cfg(all(mobile, not(target_os = "android")))]
                 {
                     let _ = api;
                     if let Bot::Running(rt) = &*lock(&window.state::<App>()) {
@@ -629,10 +669,22 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!());
-    if let Err(e) = result {
-        tracing::error!(error = %e, "окно не запустилось");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|_app, _event| {
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = _event
+            {
+                // Закрытие Activity не означает выход из процесса: в нём живёт сервис.
+                api.prevent_exit();
+            }
+        }),
+        Err(e) => {
+            tracing::error!(error = %e, "окно не запустилось");
+            std::process::exit(1);
+        }
     }
 }
 

@@ -89,4 +89,9 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null; then
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "SnapMatch ${GITHUB_REF_NAME#v}"
           fi
-          gh release upload "$GITHUB_REF_NAME" installers/*.deb installers/*.exe --clobber
+          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          for installer in installers/*.deb installers/*.exe; do
+            if ! grep -Fxq -- "${installer##*/}" <<< "$assets"; then
+              gh release upload "$GITHUB_REF_NAME" "$installer"
+            fi
+          done

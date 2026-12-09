@@ -18,6 +18,8 @@
   --on-error: #FFFFFF;
   --scrim: rgb(0 0 0 / 0.35);
   color-scheme: light;
+  /* WebView рисует свою прямоугольную вспышку поверх отклика кнопок. */
+  -webkit-tap-highlight-color: transparent;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode]) {
@@ -51,7 +53,12 @@ body {
 h1, h2, h3 { margin: 0; text-wrap: balance; font-weight: 600; letter-spacing: -0.01em; }
 p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button, label[for], summary, [role="button"], [role="switch"], [role="radio"] { cursor: pointer; }
+button, label[for], summary, [role="button"], [role="switch"], [role="radio"] {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+::selection { background: var(--accent); color: var(--on-accent); }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mono { font-family: var(--font-mono); font-size: 13px; }

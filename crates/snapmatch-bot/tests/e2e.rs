@@ -140,6 +140,34 @@ async fn run_until(w: &World, done: impl AsyncFn() -> bool) -> std::sync::Arc<Ru
 }
 
 #[tokio::test]
+async fn stopping_interrupts_polling_conflict_wait() {
+    let w = world(json!([])).await;
+    let rt = Runtime::start_with(w.data.clone(), Some(&w.tg.uri()))
+        .await
+        .unwrap();
+    let conflict = Mock::given(path_regex("getUpdates$"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "ok": false, "error_code": 409, "description": "Conflict"
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount_as_scoped(&w.tg)
+        .await;
+    let run = tokio::spawn(std::sync::Arc::clone(&rt).run());
+    tokio::time::timeout(Duration::from_secs(3), conflict.wait_until_satisfied())
+        .await
+        .unwrap();
+    // Дать HTTP-ответу попасть в ветку 409, где раньше была пауза в 10 секунд.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    rt.shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(2), run)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn private_message_gets_answer_and_history() {
     let w = world(json!([{"update_id": 1, "message": {
         "message_id": 10, "date": now(), "chat": {"id": 7, "type": "private"},

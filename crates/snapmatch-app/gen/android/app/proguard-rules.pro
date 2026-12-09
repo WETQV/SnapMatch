@@ -22,3 +22,6 @@
 
 # Rust вызывает этот класс через JNI при проверке сертификатов.
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+
+# Имена этих методов используются в JNI, в том числе в release-сборке.
+-keep class dev.snapmatch.app.BotService { *; }
