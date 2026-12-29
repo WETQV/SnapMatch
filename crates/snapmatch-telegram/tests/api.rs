@@ -12,6 +12,10 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const TOKEN: &str = "123456:SECRET-token";
 
 fn http() -> reqwest::Client {
+    #[expect(
+        deprecated,
+        reason = "rustls 0.23: сохраняем ring для совместимости сборок Android и Windows"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().build().unwrap()
 }

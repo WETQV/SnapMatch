@@ -140,10 +140,10 @@ mod tests {
     fn add_list_stats_clear() {
         let c = test_db();
         for (status, media, engine) in [
-            ("ok", "voice", "vosk"),
+            ("ok", "voice", "custom"),
             ("ok", "video_note", "groq"),
-            ("ok", "voice", "vosk"),
-            ("error", "voice", "vosk"),
+            ("ok", "voice", "custom"),
+            ("error", "voice", "custom"),
         ] {
             add(
                 &c,
@@ -168,7 +168,7 @@ mod tests {
             (4, 3, 1, 2, 1)
         );
         assert!((s.duration_sec - 7.5).abs() < 1e-9);
-        assert_eq!(s.engines[0], ("vosk".to_owned(), 2));
+        assert_eq!(s.engines[0], ("custom".to_owned(), 2));
         assert_eq!(clear(&c).unwrap(), 4);
     }
 }

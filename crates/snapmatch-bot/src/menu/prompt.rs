@@ -11,9 +11,6 @@ use super::theme::{Kind, Theme};
 use super::{Screen, nav};
 use crate::format::escape;
 
-/// Сколько версий промпта хранить (как `HISTORY_LIMIT` десктопа).
-pub const HISTORY_LIMIT: usize = 15;
-
 /// Доступные плейсхолдеры с описанием (как `get_available_placeholders`).
 pub const PLACEHOLDERS: &[(&str, &str)] = &[
     (
@@ -65,24 +62,11 @@ pub fn now_stamp() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-/// Новый промпт: старый уходит в историю, время сохранения обновляется.
+/// Меняем только активный промпт. Копии пользователь сохраняет в шаблоны сам.
 pub fn save_prompt(store: &SettingsStore, text: &str) -> anyhow::Result<Settings> {
     let (mut settings, _) = store.load()?;
     let text = text.trim().to_owned();
     if settings.system_prompt != text {
-        let mut history = store.load_prompt_history();
-        let previous = settings.system_prompt.trim_end().to_owned();
-        if !previous.is_empty()
-            && history
-                .last()
-                .and_then(|h| h.get("text"))
-                .and_then(Value::as_str)
-                != Some(previous.as_str())
-        {
-            history.push(json!({"text": previous, "saved_at": now_stamp()}));
-            let skip = history.len().saturating_sub(HISTORY_LIMIT);
-            store.save_prompt_history(&history[skip..])?;
-        }
         settings.system_prompt = text;
         settings
             .extra
@@ -145,7 +129,7 @@ pub(super) fn prompt_screen(t: &Theme, settings: &Settings) -> Screen {
             t.button("", "Шаблоны", "menu:prompt:templates", Kind::Plain),
             t.button(
                 "history",
-                "Прошлые версии",
+                "Архив промптов",
                 "menu:prompt:history",
                 Kind::Plain,
             ),
@@ -170,7 +154,7 @@ pub(super) fn prompt_screen(t: &Theme, settings: &Settings) -> Screen {
 pub(super) fn edit_screen(t: &Theme) -> Screen {
     Screen {
         text: format!(
-            "{} <b>Новый промпт</b>\nПришли текст следующим сообщением (до 4096 символов, это лимит Telegram). Текущий уйдёт в «Прошлые версии».\nПлейсхолдеры вида <code>{{{{user_name}}}}</code> подставятся сами.",
+            "{} <b>Новый промпт</b>\nПришли текст следующим сообщением (до 4096 символов, это лимит Telegram). Если нужен прежний текст, сначала сохрани его как шаблон.\nПлейсхолдеры вида <code>{{{{user_name}}}}</code> подставятся сами.",
             t.icon("settings")
         ),
         rows: vec![vec![t.button(
@@ -255,9 +239,9 @@ pub(super) fn template_name_screen(t: &Theme) -> Screen {
 }
 
 pub(super) fn history_screen(t: &Theme, history: &[Value]) -> Screen {
-    let mut lines = vec![format!("{} <b>Прошлые версии</b>", t.icon("history"))];
+    let mut lines = vec![format!("{} <b>Архив промптов</b>", t.icon("history"))];
     if history.is_empty() {
-        lines.push("Прошлых версий нет. Они появятся после первой смены промпта.".into());
+        lines.push("Архив пуст. Чтобы сохранить промпт, добавь его в шаблоны.".into());
     }
     let rows: Vec<Vec<_>> = history
         .iter()
@@ -277,7 +261,7 @@ pub(super) fn history_screen(t: &Theme, history: &[Value]) -> Screen {
         .collect();
     if !history.is_empty() {
         lines.push(
-            "Нажми на версию, чтобы вернуть её. Текущий промпт тоже сохранится в истории.".into(),
+            "Нажми на версию, чтобы вернуть её. Текущий текст будет заменён без сохранения.".into(),
         );
     }
     Screen {
@@ -504,25 +488,20 @@ mod tests {
     }
 
     #[test]
-    fn prompt_history_keeps_previous_versions() {
+    fn prompt_changes_leave_archive_and_templates_untouched() {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::open(DataDir::at(dir.path())).unwrap();
         store.load().unwrap();
+        let archive = [json!({"text": "архив"})];
+        let templates = [json!({"name": "Тест", "text": "шаблон"})];
+        store.save_prompt_history(&archive).unwrap();
+        store.save_prompt_templates(&templates).unwrap();
         save_prompt(&store, "первый").unwrap();
-        save_prompt(&store, "второй").unwrap();
-        save_prompt(&store, "второй").unwrap();
-        let s = save_prompt(&store, "третий").unwrap();
-        assert_eq!(s.system_prompt, "третий");
-        let history: Vec<String> = store
-            .load_prompt_history()
-            .iter()
-            .map(|h| h["text"].as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(history, ["первый", "второй"]);
+        let s = save_prompt(&store, " второй ").unwrap();
+        assert_eq!(s.system_prompt, "второй");
         assert!(s.extra.contains_key("system_prompt_updated_at"));
-        for i in 0..20 {
-            save_prompt(&store, &format!("v{i}")).unwrap();
-        }
-        assert_eq!(store.load_prompt_history().len(), HISTORY_LIMIT);
+        save_prompt(&store, "").unwrap();
+        assert_eq!(store.load_prompt_history(), archive);
+        assert_eq!(store.load_prompt_templates(), templates);
     }
 }

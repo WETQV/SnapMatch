@@ -29,6 +29,10 @@ fn bad(desc: &str) -> ResponseTemplate {
 }
 
 async fn bot(server: &MockServer) -> Bot {
+    #[expect(
+        deprecated,
+        reason = "rustls 0.23: сохраняем ring для совместимости сборок Android и Windows"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
     Bot::with_api_url(reqwest::Client::new(), Secret::new("1:T"), &server.uri())
 }

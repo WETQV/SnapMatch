@@ -6,7 +6,6 @@
 //! - `openai`, `groq` — облако.
 //!
 //! Файл уходит как есть (OGG/MP4), без перекодирования и без ffmpeg.
-//! Vosk из 1.0.x не переносится (решение владельца): в настройках он даёт понятную ошибку.
 
 use std::time::Duration;
 
@@ -74,19 +73,11 @@ impl Engine {
     }
 }
 
-fn unknown_engine(name: &str) -> String {
-    if name.trim() == "vosk" {
-        "Vosk больше не поддерживается: выберите свой сервер (например, локальный whisper.cpp), OpenAI или Groq".into()
-    } else {
-        format!("неизвестный движок распознавания «{name}»")
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum SttError {
     #[error("распознавание выключено")]
     Disabled,
-    #[error("{}", unknown_engine(.0))]
+    #[error("Выбери движок распознавания.")]
     UnknownEngine(String),
     #[error("{0}")]
     Config(String),
@@ -163,8 +154,9 @@ impl Transcriber {
     }
 
     /// Готов ли выбранный движок (для меню). `Ok` — куда пойдёт запрос, `Err` — что не так.
-    pub fn check(&self, s: &Settings) -> Result<String, String> {
-        let engine = Engine::parse(&s.stt_engine).ok_or_else(|| unknown_engine(&s.stt_engine))?;
+    pub fn check(s: &Settings) -> Result<String, String> {
+        let engine = Engine::parse(&s.stt_engine)
+            .ok_or_else(|| SttError::UnknownEngine(s.stt_engine.clone()).to_string())?;
         cloud_config(s, engine)
             .map(|c| format!("{} · модель {}", c.base_url, c.model))
             .map_err(|e| e.to_string())
@@ -341,10 +333,10 @@ mod tests {
         assert!(cloud_config(&s, Engine::Custom).is_err());
         assert_eq!(Engine::parse("groq"), Some(Engine::Groq));
         assert_eq!(Engine::parse("whisper"), None);
-        assert!(
-            SttError::UnknownEngine("vosk".into())
-                .to_string()
-                .contains("больше не поддерживается")
+        s.stt_engine = "legacy".into();
+        assert_eq!(
+            Transcriber::check(&s),
+            Err("Выбери движок распознавания.".into())
         );
     }
 }

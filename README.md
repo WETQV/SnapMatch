@@ -2,7 +2,7 @@
 
 SnapMatch - desktop-приложение для управления Telegram-ботом с AI-моделями, MCP-инструментами, голосовой обработкой, историей сообщений и режимом секретаря.
 
-Ветка `rust/rewrite` содержит SnapMatch `2.0.0-alpha.0` на Rust, Tauri и Svelte.
+Ветка `rust/rewrite` содержит SnapMatch `2.0.0-alpha.1` на Rust, Tauri и Svelte.
 Для настольной альфы есть [сборка под Linux и Windows](docs/BUILD_AND_RELEASE.md#snapmatch-20-rust).
 Ниже описана Python-версия 1.0.5.0.
 

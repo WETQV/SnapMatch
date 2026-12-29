@@ -192,7 +192,7 @@
       <section class="panel form-panel scroll" aria-labelledby="form-title">
         {#if form === null}
           <h2 id="form-title">Модель</h2>
-          <p class="muted">Выбери модель слева, чтобы изменить её, или добавь новую.</p>
+          <p class="muted">Выбери модель из списка или добавь новую.</p>
         {:else}
           <h2 id="form-title">{selected === "" ? "Новая модель" : selected}</h2>
           {#if current}
@@ -310,13 +310,17 @@
   h1 { font-size: 28px; }
   h2 { font-size: 17px; }
   .strategy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  @media (max-width: 520px) {
+    .strategy, .strategy .seg { display: grid; width: 100%; }
+    .strategy button { min-height: 44px; text-align: left; }
+  }
   .label, .flabel, label { font-size: 13px; color: var(--muted); }
   .problem { color: var(--error); }
   .note { font-size: 13px; color: var(--muted); }
 
 
   .list-panel, .form-panel { display: grid; gap: 12px; align-content: start; }
-  .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
   .btn.small { min-height: 36px; padding: 6px 14px; font-size: 13px; }
   .list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 4px; }
   .item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: var(--r-panel); transition: background-color .15s var(--ease); }

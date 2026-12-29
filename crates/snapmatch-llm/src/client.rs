@@ -88,6 +88,10 @@ pub fn http_client() -> Result<reqwest::Client, LlmError> {
 
 fn install_crypto_provider() {
     // Повторная установка возвращает Err — значит провайдер уже есть, это нормально.
+    #[expect(
+        deprecated,
+        reason = "rustls 0.23: сохраняем ring для совместимости сборок Android и Windows"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 

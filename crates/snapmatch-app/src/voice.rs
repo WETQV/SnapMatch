@@ -27,8 +27,7 @@ pub struct VoiceView {
 async fn view(app: &App) -> Result<VoiceView, String> {
     let s = read_settings(&app.dir).unwrap_or_default();
     let engine = Engine::parse(&s.stt_engine);
-    let http = snapmatch_llm::client::http_client().map_err(|e| e.to_string())?;
-    let ready = Transcriber::new(http).check(&s);
+    let ready = Transcriber::check(&s);
     let (key, model) = match engine {
         Some(Engine::OpenAi) => (s.stt_openai_key.expose(), s.stt_openai_model.clone()),
         Some(Engine::Groq) => (s.stt_groq_key.expose(), s.stt_groq_model.clone()),
@@ -39,7 +38,7 @@ async fn view(app: &App) -> Result<VoiceView, String> {
         with_db(app, |c| Ok((store::stats(c)?, store::recent(c, 30, None)?))).await?;
     Ok(VoiceView {
         enabled: s.stt_enabled,
-        engine: s.stt_engine.clone(),
+        engine: engine.map(Engine::key).unwrap_or_default().into(),
         annotate: s.stt_annotate,
         ready,
         key_masked,

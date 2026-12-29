@@ -6,18 +6,21 @@
   import { look, motionOn } from "./lib/appearance.svelte";
   import Titlebar from "./lib/Titlebar.svelte";
   import { fadeScroll } from "./lib/fade";
-  import Chats from "./lib/Chats.svelte";
   import Home from "./lib/Home.svelte";
-  import Models from "./lib/Models.svelte";
-  import Prompt from "./lib/Prompt.svelte";
-  import Voice from "./lib/Voice.svelte";
-  import Mcp from "./lib/Mcp.svelte";
-  import Secretaries from "./lib/Secretaries.svelte";
-  import Journal from "./lib/Journal.svelte";
-  import Stats from "./lib/Stats.svelte";
-  import Settings from "./lib/Settings.svelte";
-  import Help from "./lib/Help.svelte";
 
+  // На старте нужен только Home. Остальные модули WebView загрузит при первом входе.
+  const pages = {
+    chats: () => import("./lib/Chats.svelte"),
+    models: () => import("./lib/Models.svelte"),
+    prompt: () => import("./lib/Prompt.svelte"),
+    voice: () => import("./lib/Voice.svelte"),
+    mcp: () => import("./lib/Mcp.svelte"),
+    secretaries: () => import("./lib/Secretaries.svelte"),
+    journal: () => import("./lib/Journal.svelte"),
+    stats: () => import("./lib/Stats.svelte"),
+    settings: () => import("./lib/Settings.svelte"),
+    help: () => import("./lib/Help.svelte"),
+  };
   type Section = "home" | "chats" | "models" | "prompt" | "voice" | "mcp" | "secretaries" | "stats" | "journal" | "settings" | "help";
   const SECTIONS: { id: Section; name: string }[] = [
     { id: "home", name: "Главная" },
@@ -163,26 +166,12 @@
       <div class="page" in:fly={{ x: 8 * direction, duration: d(180), delay: d(60) }} out:fade={{ duration: d(60) }}>
         {#if section === "home"}
           <Home {status} {statusError} onOpen={(s) => go(s)} />
-        {:else if section === "chats"}
-          <Chats />
-        {:else if section === "models"}
-          <Models />
-        {:else if section === "prompt"}
-          <Prompt />
-        {:else if section === "voice"}
-          <Voice />
-        {:else if section === "mcp"}
-          <Mcp />
-        {:else if section === "secretaries"}
-          <Secretaries />
-        {:else if section === "stats"}
-          <Stats />
-        {:else if section === "journal"}
-          <Journal />
-        {:else if section === "help"}
-          <Help />
         {:else}
-          <Settings />
+          {#await pages[section]() then page}
+            <page.default />
+          {:catch}
+            <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
+          {/await}
         {/if}
       </div>
     {/key}
@@ -194,7 +183,7 @@
   .window { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr); }
   .window.topped { grid-template-rows: auto minmax(0, 1fr); }
   .shell { min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
-  .nav { border-right: 1px solid var(--border); padding: 20px 12px; display: flex; flex-direction: column; gap: 24px; background: var(--bg); }
+  .nav { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); padding: 20px 12px; display: flex; flex-direction: column; gap: 24px; background: var(--bg); }
   .wordmark { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; padding-inline: 12px; }
   .wordmark span { color: var(--accent); }
   .nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }

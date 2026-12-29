@@ -1265,7 +1265,7 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
                 "clear" => {
                     prompt::save_prompt(&store, "")?;
                     rt.refresh_settings()?;
-                    toast = Some("Промпт выключен, прошлый сохранён в истории".into());
+                    toast = Some("Промпт выключен".into());
                 }
                 _ => {}
             }
@@ -1302,7 +1302,7 @@ pub async fn on_callback(rt: &Arc<Runtime>, q: CallbackQuery) -> anyhow::Result<
         ("prompt", "clear_confirm") => {
             show(&c, chat_id, edit, None, |_, t| {
                 let mut s = confirm_screen(t, "Выключить системный промпт?", "menu:prompt:clear", "menu:prompt:open");
-                s.text = format!("{} <b>Выключить системный промпт?</b>\nМодель будет отвечать без инструкций. Текущий текст сохранится в «Прошлых версиях».", t.icon("warning"));
+                s.text = format!("{} <b>Выключить системный промпт?</b>\nМодель будет отвечать без инструкций. Чтобы не потерять текст, сначала сохрани его как шаблон.", t.icon("warning"));
                 s.rows = vec![vec![t.button("off", "Выключить", "menu:prompt:clear", Kind::Danger), t.button("", "Отмена", "menu:prompt:open", Kind::Plain)]];
                 s
             })

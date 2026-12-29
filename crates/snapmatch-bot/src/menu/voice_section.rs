@@ -6,7 +6,7 @@
 use snapmatch_core::settings::Settings;
 use snapmatch_core::store::voice::{self as store, Stats, Transcription};
 use snapmatch_telegram::types::InlineKeyboardButton;
-use snapmatch_voice::Engine;
+use snapmatch_voice::{Engine, Transcriber};
 
 use super::theme::{Kind, Theme, ago};
 use super::{Ctx, Screen, nav, on_off, show};
@@ -77,11 +77,10 @@ fn screen(c: &Ctx<'_>, t: &Theme, stats: &Stats) -> Screen {
         String::new(),
     ];
     let e = engine(s);
-    match e {
-        Some(e) => lines.push(format!("Движок: <b>{}</b>", e.label())),
-        None => lines.push(format!("Движок: <code>{}</code>", escape(&s.stt_engine))),
+    if let Some(e) = e {
+        lines.push(format!("Движок: <b>{}</b>", e.label()));
     }
-    match c.rt.voice.check(s) {
+    match Transcriber::check(s) {
         Ok(where_to) => lines.push(format!(
             "{} Готов: <code>{}</code>",
             t.icon("on"),

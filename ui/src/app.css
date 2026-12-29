@@ -89,7 +89,7 @@ button:disabled { cursor: not-allowed; }
 .btn:disabled { opacity: .55; }
 .seg { display: inline-flex; flex-wrap: wrap; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 2px; }
 .seg button {
-  border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; color: var(--muted);
+  flex: 1 1 auto; border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; color: var(--muted);
   min-height: 32px; transition: background-color .15s var(--ease), color .15s var(--ease);
 }
 .seg button[aria-pressed="true"], .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-seg); }

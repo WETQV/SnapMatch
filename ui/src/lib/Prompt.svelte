@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Промпт: слева текст промпта, справа шаблоны, прошлые версии и параметры генерации.
-  import { onMount } from "svelte";
-  import { api, inApp, type PromptEntry, type PromptView } from "./api";
+  // Промпт: слева текст промпта, справа шаблоны и параметры генерации.
+  import { onMount, tick } from "svelte";
+  import { api, inApp, type PromptView } from "./api";
   import { fadeOverflow } from "./clip";
   import { fadeScroll } from "./fade";
   import { caretXY } from "./caret";
@@ -9,7 +9,7 @@
   import { tip } from "./tooltip";
   import UnitField from "./UnitField.svelte";
 
-  type Side = "templates" | "history" | "generation";
+  type Side = "templates" | "generation";
 
   let data = $state<PromptView | null>(null);
   let loadError = $state<string | null>(null);
@@ -19,6 +19,7 @@
   let notice = $state<string | null>(null);
   let saving = $state(false);
   let templateName = $state("");
+  let confirmClear = $state(false);
   let editor: HTMLTextAreaElement | undefined = $state();
   let paramValues = $state<Record<string, number>>({});
 
@@ -59,18 +60,19 @@
 
   async function save(): Promise<void> {
     saving = true;
-    await run(api.savePrompt(draft), "Промпт сохранён, прежний перенесён в «Прошлые версии».");
+    await run(api.savePrompt(draft), "Промпт сохранён.");
     saving = false;
   }
 
-  function apply(e: PromptEntry, what: string): void {
-    void run(api.savePrompt(e.text), `${what} применён, прежний промпт перенесён в «Прошлые версии».`);
+  function editCopy(text: string): void {
+    draft = text;
+    notice = "Текст в редакторе. Чтобы применить его, нажми «Сохранить».";
+    editor?.focus();
   }
 
   // ── Плейсхолдеры: кнопка со списком и автодополнение после «{{» ──
   let menuOpen = $state(false);
-  /** С какой стороны кнопки раскрыть меню, чтобы оно не ушло за край окна. */
-  let menuAlign = $state<"left" | "right">("right");
+  let menuButton: HTMLButtonElement | undefined = $state();
   let menuQuery = $state("");
   let menuActive = $state(0);
   /** Автодополнение: позиция «{{» в тексте, фильтр, координаты под курсором. */
@@ -127,7 +129,9 @@
   function menuKey(e: KeyboardEvent): void {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      if (menuItems.length) menuActive = (menuActive + (e.key === "ArrowDown" ? 1 : -1) + menuItems.length) % menuItems.length;
+      if (!menuItems.length) return;
+      menuActive = (menuActive + (e.key === "ArrowDown" ? 1 : -1) + menuItems.length) % menuItems.length;
+      void tick().then(() => document.getElementById(`ph-option-${menuActive}`)?.scrollIntoView({ block: "nearest" }));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const it = menuItems[menuActive];
@@ -138,6 +142,7 @@
     } else if (e.key === "Escape") {
       e.preventDefault();
       menuOpen = false;
+      menuButton?.focus();
     }
   }
 
@@ -199,21 +204,20 @@
               class="btn small"
               aria-haspopup="dialog"
               aria-expanded={menuOpen}
-              onclick={(e) => {
-                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                menuAlign = r.right >= Math.min(340, window.innerWidth - 16) + 8 ? "right" : "left";
+              bind:this={menuButton}
+              onclick={() => {
                 menuOpen = !menuOpen; menuQuery = ""; menuActive = 0;
               }}
             >Вставить плейсхолдер</button>
             {#if menuOpen}
-              <div class="ph-pop" class:left={menuAlign === "left"} role="dialog" aria-label="Плейсхолдеры">
+              <div class="ph-pop" role="dialog" aria-label="Плейсхолдеры">
                 <label class="sr-only" for="ph-search">Поиск плейсхолдера</label>
                 <!-- svelte-ignore a11y_autofocus -->
-                <input id="ph-search" class="ph-search" placeholder="Поиск" bind:value={menuQuery} oninput={() => (menuActive = 0)} onkeydown={menuKey} autofocus autocomplete="off" />
-                <ul class="ph-list" role="listbox" aria-label="Плейсхолдеры">
+                <input id="ph-search" class="ph-search" role="combobox" aria-expanded="true" aria-controls="ph-list" aria-activedescendant={menuItems.length ? `ph-option-${menuActive}` : undefined} placeholder="Поиск" bind:value={menuQuery} oninput={() => (menuActive = 0)} onkeydown={menuKey} autofocus autocomplete="off" />
+                <ul id="ph-list" class="ph-list" role="listbox" aria-label="Плейсхолдеры">
                   {#each menuItems as ph, i (ph.key)}
                     <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <li role="option" aria-selected={i === menuActive} class:active={i === menuActive} onpointermove={() => (menuActive = i)} onclick={() => { menuOpen = false; insert(ph.key); }}>
+                    <li id={`ph-option-${i}`} role="option" aria-selected={i === menuActive} class:active={i === menuActive} onpointermove={() => (menuActive = i)} onclick={() => { menuOpen = false; insert(ph.key); }}>
                       <span class="mono">{`{{${ph.key}}}`}</span>
                       <span class="desc">{ph.description}</span>
                     </li>
@@ -262,61 +266,69 @@
         {#if notice}<p class="ok" role="status">{notice}</p>{/if}
         <div class="actions">
           <button type="button" class="btn primary" disabled={!dirty || saving} onclick={save}>Сохранить</button>
-          <button type="button" class="btn" disabled={!dirty} onclick={() => (draft = data?.text ?? "")}>Вернуть сохранённый</button>
+          <button type="button" class="btn" disabled={!dirty} onclick={() => (draft = data?.text ?? "")}>Отменить правки</button>
         </div>
       </section>
 
-      <section class="panel side-panel" aria-label="Шаблоны, версии и генерация">
+      <section class="panel side-panel" aria-label="Шаблоны и генерация">
         <div class="seg" role="group" aria-label="Что показать">
           <button type="button" aria-pressed={side === "templates"} onclick={() => (side = "templates")}>Шаблоны</button>
-          <button type="button" aria-pressed={side === "history"} onclick={() => (side = "history")}>Прошлые версии</button>
-          <button type="button" aria-pressed={side === "generation"} onclick={() => (side = "generation")}>Генерация</button>
+          <button type="button" aria-pressed={side === "generation"} onclick={() => { side = "generation"; confirmClear = false; }}>Генерация</button>
         </div>
 
         {#if side === "templates"}
           <form class="inline" onsubmit={saveTemplate}>
             <label class="sr-only" for="tpl-name">Название шаблона</label>
             <input id="tpl-name" placeholder="Название шаблона" bind:value={templateName} maxlength="64" autocomplete="off" />
-            <button type="submit" class="btn small" disabled={!templateName.trim() || !draft.trim()}>Сохранить текущий</button>
+            <button type="submit" class="btn small" disabled={!templateName.trim() || !draft.trim()}>В шаблоны</button>
           </form>
-          {#if data.templates.length === 0}
-            <p class="muted">Шаблонов нет. Сохрани текущий промпт как шаблон, чтобы вернуться к нему позже.</p>
-          {:else}
-            <!-- Прокручиваемый блок должен получать фокус, иначе с клавиатуры его не прокрутить (WCAG 2.1.1). -->
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <ul class="entries scroll" use:fadeScroll tabindex="0">
-              {#each data.templates as t (t.name)}
-                <li>
-                  <div class="entry-text">
-                    <span class="entry-name" use:fadeOverflow>{t.name}</span>
-                    <span class="entry-preview" use:fadeOverflow>{oneLine(t.text)}</span>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="library scroll" role="region" aria-label="Сохранённые промпты" use:fadeScroll tabindex="0">
+            {#if data.templates.length === 0}
+              <p class="muted">Шаблонов нет. Сохрани текущий промпт как шаблон, чтобы вернуться к нему позже.</p>
+            {:else}
+              <ul class="entries">
+                {#each data.templates as t (t.name)}
+                  <li>
+                    <div class="entry-text">
+                      <span class="entry-name" use:fadeOverflow>{t.name}</span>
+                      <span class="entry-preview" use:fadeOverflow>{oneLine(t.text)}</span>
+                    </div>
+                    <button type="button" class="btn small" onclick={() => editCopy(t.text)}>В редактор</button>
+                    <button type="button" class="icon-btn" aria-label={`Удалить шаблон ${t.name}`} onclick={() => run(api.deleteTemplate(t.name ?? ""), undefined, true)}>
+                      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if data.history.length}
+              <details ontoggle={(e) => { if (!e.currentTarget.open) confirmClear = false; }}>
+                <summary>Архив промптов · {data.history.length}</summary>
+                <p class="muted">Новые версии сюда не попадают. Нужный текст можно открыть в редакторе и сохранить как шаблон.</p>
+                <ul class="entries">
+                  {#each data.history as h, i (i)}
+                    <li>
+                      <div class="entry-text">
+                        <span class="entry-name">{h.saved_at ? ago(h.saved_at, false) : "Без даты"}</span>
+                        <span class="entry-preview" use:fadeOverflow>{oneLine(h.text)}</span>
+                      </div>
+                      <button type="button" class="btn small" onclick={() => editCopy(h.text)}>В редактор</button>
+                    </li>
+                  {/each}
+                </ul>
+                {#if confirmClear}
+                  <p>Удалить весь архив? Текущий промпт и шаблоны останутся.</p>
+                  <div class="actions">
+                    <button type="button" class="btn small danger" onclick={() => { confirmClear = false; void run(api.clearPromptHistory(), "Архив очищен.", true); }}>Удалить архив</button>
+                    <button type="button" class="btn small" onclick={() => (confirmClear = false)}>Отмена</button>
                   </div>
-                  <button type="button" class="btn small" onclick={() => apply(t, "Шаблон")}>Применить</button>
-                  <button type="button" class="icon-btn" aria-label={`Удалить шаблон ${t.name}`} onclick={() => run(api.deleteTemplate(t.name ?? ""), undefined, true)}>
-                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        {:else if side === "history"}
-          {#if data.history.length === 0}
-            <p class="muted">Прошлых версий нет. Они появятся после первой смены промпта.</p>
-          {:else}
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <ul class="entries scroll" use:fadeScroll tabindex="0">
-              {#each data.history as h, i (i)}
-                <li>
-                  <div class="entry-text">
-                    <span class="entry-name">{h.saved_at ? ago(h.saved_at, false) : "без даты"}</span>
-                    <span class="entry-preview" use:fadeOverflow>{oneLine(h.text)}</span>
-                  </div>
-                  <button type="button" class="btn small" onclick={() => (draft = h.text)}>В редактор</button>
-                  <button type="button" class="btn small" onclick={() => apply(h, "Прошлый промпт")}>Вернуть</button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+                {:else}
+                  <button type="button" class="btn small danger" onclick={() => (confirmClear = true)}>Очистить архив</button>
+                {/if}
+              </details>
+            {/if}
+          </div>
         {:else}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <div class="params scroll" role="region" aria-label="Параметры генерации" tabindex="0" use:fadeScroll>
@@ -361,30 +373,32 @@
   .warn { color: var(--warn); font-size: 13px; }
   .ok { color: var(--ok); font-size: 14px; }
 
-  .editor-panel { display: grid; gap: 12px; align-content: start; }
-  .editor-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .editor-panel { display: grid; gap: 12px; align-content: start; overflow-wrap: anywhere; }
+  @media (min-width: 901px) {
+    .editor-panel { overflow-y: auto; }
+    .editor-panel .editor-wrap { min-height: 120px; }
+    .editor-wrap textarea { min-height: 0; }
+  }
+  .editor-head { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
   textarea {
-    width: 100%; min-height: 280px; resize: none; padding: 12px;
+    width: 100%; min-height: 240px; resize: none; padding: 12px;
     border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--bg);
     font-family: var(--font-mono); font-size: 13px; line-height: 1.55; outline: none;
     transition: border-color .15s var(--ease);
   }
   textarea:focus { border-color: var(--accent); }
-  /* В режиме «на всю высоту» поле растягивается, но не меньше 240px. */
-  .editor-panel textarea { min-height: 240px; }
   .editor-head .title { display: grid; gap: 2px; }
-  .ph-menu { position: relative; }
   .ph-pop {
-    position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(340px, calc(100vw - 32px)); display: grid; gap: 8px; padding: 8px;
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(340px, 100%); display: grid; gap: 8px; padding: 8px;
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-tip);
     border-radius: var(--r-bubble) var(--r-tail) var(--r-bubble) var(--r-bubble);
   }
-  .ph-pop.left { right: auto; left: 0; border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble); }
   .ph-search {
     width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; outline: none;
   }
   .ph-search:focus { border-color: var(--accent); }
   .ph-list, .ph-ac { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 280px; overflow: auto; }
+  .ph-list { max-height: min(240px, 28vh); }
   .ph-list li, .ph-ac li { display: grid; gap: 2px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
   .ph-list li.active, .ph-ac li.active { background: var(--raised); }
   .ph-list .mono, .ph-ac .mono { font-size: 12px; color: var(--text); }
@@ -398,10 +412,18 @@
     border-radius: var(--r-tail) var(--r-bubble) var(--r-bubble) var(--r-bubble);
   }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .editor-panel .actions button { flex: 1 1 auto; padding-inline: 10px; }
 
   .side-panel { display: grid; gap: 12px; align-content: start; }
-  .seg { justify-self: start; }
-  .inline { display: flex; gap: 8px; }
+  .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inline { display: flex; flex-wrap: wrap; gap: 8px; }
+  .inline input { flex: 1 1 164px; min-width: 0; }
+  .inline button { flex: 1 0 auto; }
+  .library { display: grid; gap: 12px; }
+  details { border-top: 1px solid var(--border); font-size: 14px; }
+  summary { padding: 12px 0; cursor: pointer; }
+  details p, details .entries { margin-bottom: 12px; }
+  .btn.danger { color: var(--error); }
   input {
     width: 100%; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-panel);
     background: var(--bg); font-size: 14px; outline: none; transition: border-color .15s var(--ease);
@@ -426,7 +448,7 @@
   .param.placeholder { grid-template-columns: minmax(0, 1fr) minmax(0, min(220px, 52%)); }
   .param input { width: 100%; min-width: 0; }
   @media (max-width: 900px) {
-    .params { max-height: none; overflow: visible; }
+    .library, .params { max-height: none; overflow: visible; }
   }
   @media (max-width: 520px) {
     .param.placeholder { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "field"; }

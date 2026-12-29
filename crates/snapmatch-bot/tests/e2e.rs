@@ -129,7 +129,8 @@ async fn run_until(w: &World, done: impl AsyncFn() -> bool) -> std::sync::Arc<Ru
         .unwrap();
     let handle = tokio::spawn(std::sync::Arc::clone(&rt).run());
     for _ in 0..50 {
-        if done().await {
+        // Wiremock видит sendMessage до HTTP-ответа. Задание завершается после записи истории.
+        if done().await && rt.scheduler.counts() == (0, 0) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -547,7 +548,7 @@ fn msg(text: &str) -> snapmatch_telegram::types::Message {
 }
 
 #[tokio::test]
-async fn prompt_edit_template_and_history() {
+async fn prompt_edit_and_template_without_automatic_history() {
     let w = admin_world(
         json!([{"update_id": 1, "callback_query": callback("c1", 7, "menu:prompt:edit", 500)}]),
     )
@@ -576,7 +577,7 @@ async fn prompt_edit_template_and_history() {
     );
 
     let store = SettingsStore::open(w.data.clone()).unwrap();
-    assert_eq!(store.load_prompt_history()[0]["text"], "Старый промпт");
+    assert!(store.load_prompt_history().is_empty());
 
     // Сохранить текущий промпт как шаблон «Кратко».
     let key = snapmatch_bot::menu::test_hooks::set_pending_template_name(&rt, 7, 7);
@@ -1119,7 +1120,7 @@ async fn admin_menu_voice_key_is_deleted_and_masked() {
         ]),
         |s| {
             s.admin_telegram_ids = vec![7];
-            s.stt_engine = "vosk".into();
+            s.stt_engine = "legacy-engine".into();
         },
     )
     .await;
@@ -1141,10 +1142,8 @@ async fn admin_menu_voice_key_is_deleted_and_masked() {
     let all = serde_json::to_string(&outgoing).unwrap();
     assert!(!all.contains("SuperSecret"), "ключ утёк в ответ бота");
     assert!(all.contains("gsk…wxyz"), "маска показана");
-    assert!(
-        all.contains("Vosk больше не поддерживается"),
-        "старый vosk объяснён"
-    );
+    assert!(all.contains("Выбери движок распознавания"));
+    assert!(!all.contains("legacy-engine"));
 
     // На диске ключ зашифрован.
     let raw = std::fs::read_to_string(w.data.settings_file()).unwrap();

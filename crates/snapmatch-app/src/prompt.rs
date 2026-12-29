@@ -7,7 +7,7 @@ use snapmatch_bot::menu::prompt as p;
 use snapmatch_core::settings::SettingsStore;
 use tauri::State;
 
-use super::{App, Bot, edit_settings, lock, read_settings};
+use super::{App, Bot, edit_settings, lock};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
@@ -65,7 +65,7 @@ fn store(app: &App) -> Result<SettingsStore, String> {
 
 fn view(app: &App) -> Result<PromptView, String> {
     let st = store(app)?;
-    let s = read_settings(&app.dir).unwrap_or_default();
+    let s = st.read().map(|(s, _)| s).unwrap_or_default();
     let mut history = entries(&st.load_prompt_history());
     history.reverse();
     Ok(PromptView {
@@ -113,7 +113,16 @@ pub fn prompt(app: State<'_, App>) -> Result<PromptView, String> {
     view(&app)
 }
 
-/// Сохранить промпт (прежний уходит в «Прошлые версии»). Так же применяются шаблон и версия.
+/// Архив из прежних версий приложения не пополняется. Очищаем только по запросу.
+#[tauri::command]
+pub fn clear_prompt_history(app: State<'_, App>) -> Result<PromptView, String> {
+    store(&app)?
+        .save_prompt_history(&[])
+        .map_err(|e| e.to_string())?;
+    view(&app)
+}
+
+/// Сохранить промпт или применить шаблон.
 #[tauri::command]
 pub fn save_prompt(app: State<'_, App>, text: String) -> Result<PromptView, String> {
     p::save_prompt(&store(&app)?, &text).map_err(|e| e.to_string())?;

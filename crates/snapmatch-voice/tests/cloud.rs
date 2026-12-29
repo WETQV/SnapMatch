@@ -86,10 +86,10 @@ async fn errors_are_typed() {
         t.transcribe(&off, vec![], MediaKind::Voice).await,
         Err(SttError::Disabled)
     ));
-    let mut vosk = s.clone();
-    vosk.stt_engine = "vosk".into();
+    let mut legacy = s.clone();
+    legacy.stt_engine = "legacy".into();
     assert!(matches!(
-        t.transcribe(&vosk, fixture("voice.ogg"), MediaKind::Voice)
+        t.transcribe(&legacy, fixture("voice.ogg"), MediaKind::Voice)
             .await,
         Err(SttError::UnknownEngine(_))
     ));

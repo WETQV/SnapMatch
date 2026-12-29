@@ -72,13 +72,13 @@
     <p class="muted">Загружаю…</p>
   {:else}
     <div class="split fill">
-      <section class="panel" aria-labelledby="stt-title">
+      <section class="panel recognition" aria-labelledby="stt-title" use:fadeScroll>
         <h2 id="stt-title">Распознавание</h2>
 
         <div class="cells row-cells">
           <div class="cell">
             <span class="label" id="stt-on">Голосовые и кружочки</span>
-            <Switch checked={data.enabled} labelledby="stt-on" on="Распознаются" off="Не распознаются" onchange={(v) => set({ enabled: v })} />
+            <Switch checked={data.enabled} labelledby="stt-on" on="Вкл" off="Выкл" onchange={(v) => set({ enabled: v })} />
           </div>
           <div class="cell" use:tip={"voice.annotate"}>
             <span class="label" id="stt-mark">Пометка</span>
@@ -90,7 +90,7 @@
           </div>
         </div>
 
-        <div class="row">
+        <div class="row field">
           <span class="label" id="stt-engine" use:tip={"voice.engine"}>Движок</span>
           <div class="seg" role="group" aria-labelledby="stt-engine">
             {#each ENGINES as e (e.id)}
@@ -99,33 +99,37 @@
           </div>
         </div>
 
-        {#if data.engine === "custom"}
+        {#if data.engine}
+          {#if data.engine === "custom"}
+            <div class="row field">
+              <label class="label" for="stt-url">Адрес сервера</label>
+              <input id="stt-url" class="mono" value={data.custom_base_url} placeholder="http://localhost:8000/v1" spellcheck="false" autocomplete="off" onchange={(e) => set({ base_url: (e.currentTarget as HTMLInputElement).value }, "Адрес сохранён.")} />
+            </div>
+          {/if}
           <div class="row field">
-            <label class="label" for="stt-url">Адрес сервера</label>
-            <input id="stt-url" class="mono" value={data.custom_base_url} placeholder="http://localhost:8000/v1" spellcheck="false" autocomplete="off" onchange={(e) => set({ base_url: (e.currentTarget as HTMLInputElement).value }, "Адрес сохранён.")} />
+            <label class="label" for="stt-key">Ключ</label>
+            <form class="inline" onsubmit={(e) => { e.preventDefault(); void set({ key }, key.trim() ? "Ключ сохранён." : "Ключ убран.").then(() => (key = "")); }}>
+              <input
+                id="stt-key"
+                class="mono"
+                type="password"
+                bind:value={key}
+                autocomplete="off"
+                placeholder={data.key_masked ? `${data.key_masked}, оставить как есть` : data.engine === "custom" ? "обычно не нужен" : "ключ сервиса"}
+              />
+              {#if key.trim() || data.key_masked}
+                <button type="submit" class="btn small">{key.trim() ? "Сохранить" : "Убрать ключ"}</button>
+              {/if}
+            </form>
+          </div>
+          <div class="row field">
+            <label class="label" for="stt-model">Модель</label>
+            <input id="stt-model" class="mono" value={data.model} spellcheck="false" autocomplete="off" onchange={(e) => set({ model: (e.currentTarget as HTMLInputElement).value }, "Модель сохранена.")} />
           </div>
         {/if}
-        <div class="row field">
-          <label class="label" for="stt-key">Ключ</label>
-          <form class="inline" onsubmit={(e) => { e.preventDefault(); void set({ key }, key.trim() ? "Ключ сохранён." : "Ключ убран.").then(() => (key = "")); }}>
-            <input
-              id="stt-key"
-              class="mono"
-              type="password"
-              bind:value={key}
-              autocomplete="off"
-              placeholder={data.key_masked ? `${data.key_masked}, оставить как есть` : data.engine === "custom" ? "обычно не нужен" : "ключ сервиса"}
-            />
-            <button type="submit" class="btn small" disabled={!key.trim() && !data.key_masked}>{key.trim() ? "Сохранить" : "Убрать ключ"}</button>
-          </form>
-        </div>
-        <div class="row field">
-          <label class="label" for="stt-model">Модель</label>
-          <input id="stt-model" class="mono" value={data.model} spellcheck="false" autocomplete="off" onchange={(e) => set({ model: (e.currentTarget as HTMLInputElement).value }, "Модель сохранена.")} />
-        </div>
 
         {#if ready}
-          <p class="status" class:ok={ready.ok} class:warn={!ready.ok}>
+          <p class="status" class:ok={ready.ok} class:warn={!ready.ok && !!data.engine}>
             {#if ready.ok}Готово: запросы пойдут на <span class="mono">{ready.text}</span>{:else}{ready.text}{/if}
           </p>
         {/if}
@@ -187,19 +191,30 @@
   h1 { font-size: 28px; }
   h2 { font-size: 17px; }
   .label { font-size: 13px; color: var(--muted); min-width: 0; }
-  .problem { color: var(--error); }
+  .problem { color: var(--error); overflow-wrap: anywhere; }
   .ok { color: var(--ok); }
   .warn { color: var(--warn); }
   .small { font-size: 13px; }
   .note { font-size: 13px; color: var(--muted); }
 
   section { display: grid; gap: 4px; align-content: start; }
+  .recognition { container-type: inline-size; }
+  @media (min-width: 901px) {
+    .recognition, .list-panel { overflow-y: auto; }
+  }
   .list-panel { gap: 12px; }
 
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--border); }
   .field { display: grid; grid-template-columns: 112px minmax(0, 1fr); }
-  @media (max-width: 520px) { .field { grid-template-columns: 1fr; } }
-  .inline { display: flex; gap: 8px; min-width: 0; }
+  @container (max-width: 406px) {
+    .field { grid-template-columns: minmax(0, 1fr); }
+    .row { padding: 8px 0; gap: 4px; }
+    .row-cells { padding: 8px 0; gap: 6px; }
+    .cell { grid-template-columns: minmax(0, 1fr) 122px; }
+    .seg button { padding-inline: 6px; }
+  }
+  .inline { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .inline input { flex: 1 1 146px; }
   input:not([type="number"]) {
     width: 100%; min-width: 0; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-panel);
     background: var(--bg); font-size: 14px; outline: none; transition: border-color .15s var(--ease);

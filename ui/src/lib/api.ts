@@ -327,6 +327,7 @@ export const api = {
   clearChat: (chatId: number, mode: "person" | "conversation" | "wipe") => call<number>("clear_chat", { chatId, mode }),
   setGroupRule: (key: GroupRuleKey, value: boolean) => call<void>("set_group_rule", { key, value }),
   prompt: () => call<PromptView>("prompt"),
+  clearPromptHistory: () => call<PromptView>("clear_prompt_history"),
   savePrompt: (text: string) => call<PromptView>("save_prompt", { text }),
   saveTemplate: (name: string, text: string) => call<PromptView>("save_template", { name, text }),
   deleteTemplate: (name: string) => call<PromptView>("delete_template", { name }),

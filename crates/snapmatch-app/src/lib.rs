@@ -567,6 +567,7 @@ pub fn run() {
             prompt::save_prompt,
             prompt::save_template,
             prompt::delete_template,
+            prompt::clear_prompt_history,
             prompt::set_param,
             prompt::set_placeholder_default,
             voice::voice,
