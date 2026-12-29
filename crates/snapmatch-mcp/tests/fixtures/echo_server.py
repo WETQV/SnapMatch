@@ -14,7 +14,8 @@ def reply(id_, result):
     sys.stdout.flush()
 
 print("echo server started", file=sys.stderr, flush=True)
-for line in sys.stdin:
+# JSON-RPC is UTF-8 even when Windows pipes default to the system code page.
+for line in sys.stdin.buffer:
     msg = json.loads(line)
     method, id_ = msg.get("method"), msg.get("id")
     if id_ is None:
